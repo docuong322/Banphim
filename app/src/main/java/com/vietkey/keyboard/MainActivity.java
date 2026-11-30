@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
         sw("Đặt dấu kiểu mới (hoà, thuý thay vì hòa, thúy)", Cfg.K_MODERN, false);
         sw("Tự nhận diện từ tiếng Anh và khôi phục khi nhấn cách (farther, text, for five six...)",
                 Cfg.K_RESTORE, true);
+        sw("Tự sửa lỗi gõ sai khi nhấn cách (dandg thành đang, trne thành tren)", Cfg.K_AUTOFIX, true);
         sw("Gõ tiếng Việt trong thanh địa chỉ trình duyệt (tắt nếu hay gõ link)", Cfg.K_URI_VI, true);
         sw("Rung khi gõ phím", Cfg.K_HAPTIC, true);
         sw("Gõ trực tiếp, ổn định ở mọi ô nhập (khuyên dùng). Tắt để hiện gạch chân khi soạn, nhưng có thể lỗi ở ô tìm kiếm, trình duyệt",

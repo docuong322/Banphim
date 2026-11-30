@@ -28,6 +28,8 @@ public final class TelexEngine {
         text = compose();
     }
 
+    public boolean isModernTone() { return modernTone; }
+
     public boolean isEmpty() { return raw.length() == 0; }
 
     public void clear() {

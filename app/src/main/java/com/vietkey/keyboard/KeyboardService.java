@@ -110,6 +110,7 @@ public class KeyboardService extends InputMethodService {
         super.onCreate();
         prefs = Cfg.prefs(this);
         viMode = prefs.getBoolean(Cfg.K_VI, true);
+        EnglishCollisions.load(getAssets());
     }
 
     @Override
@@ -864,6 +865,8 @@ public class KeyboardService extends InputMethodService {
                 showComposition(ic, t);
             }
         } else {
+            // Đang xóa chữ đã gõ xong: bỏ ngữ cảnh ngôn ngữ cũ, để từ gõ nhầm rồi xóa không làm lệch các từ sau
+            lang.clear();
             sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
         }
     }
@@ -902,7 +905,8 @@ public class KeyboardService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         lastEdit = SystemClock.uptimeMillis();
         String shown = engine.text();
-        String out = lang.decide(engine, prefs.getBoolean(Cfg.K_RESTORE, true));
+        String out = lang.decide(engine, prefs.getBoolean(Cfg.K_RESTORE, true),
+                prefs.getBoolean(Cfg.K_AUTOFIX, true));
         if (ic != null) {
             if (compat) {
                 if (!out.equals(shown)) {
