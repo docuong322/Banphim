@@ -125,6 +125,7 @@ public class MainActivity extends Activity {
                 Cfg.K_RESTORE, true);
         sw("Tự sửa lỗi gõ sai khi nhấn cách (dandg thành đang, trne thành tren)", Cfg.K_AUTOFIX, true);
         sw("Gõ tiếng Việt trong thanh địa chỉ trình duyệt (tắt nếu hay gõ link)", Cfg.K_URI_VI, true);
+        sw("Gõ tiếng Việt cả trong ô \"mật khẩu hiện\" (nhiều ô đặt tên thư mục/tệp dùng kiểu này)", Cfg.K_VPASS, true);
         sw("Rung khi gõ phím", Cfg.K_HAPTIC, true);
         sw("Gõ trực tiếp, ổn định ở mọi ô nhập (khuyên dùng). Tắt để hiện gạch chân khi soạn, nhưng có thể lỗi ở ô tìm kiếm, trình duyệt",
                 Cfg.K_COMPAT, true);
@@ -327,8 +328,10 @@ public class MainActivity extends Activity {
             FileOutputStream fo = new FileOutputStream(Cfg.bgFile(this));
             bmp.compress(Bitmap.CompressFormat.JPEG, 92, fo);
             fo.close();
-            prefs.edit().putLong(Cfg.K_IMG, System.currentTimeMillis()).apply();
-            toast("Đã đặt ảnh nền. Mở lại bàn phím để xem.");
+            // Có ảnh nền thì phím nên trong suốt để thấy ảnh; người dùng chỉnh lại ở thanh "Độ đậm của phím"
+            prefs.edit().putLong(Cfg.K_IMG, System.currentTimeMillis()).putInt(Cfg.K_ALPHA, 30).apply();
+            toast("Đã đặt ảnh nền, phím được làm trong suốt (chỉnh lại ở \"Độ đậm của phím\")");
+            recreate();
         } catch (Exception e) {
             toast("Không đọc được ảnh này");
         }

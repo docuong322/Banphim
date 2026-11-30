@@ -20,6 +20,7 @@ final class Cfg {
     static final String K_URI_VI = "uri_vi";   // boolean: gõ tiếng Việt trong ô URL / thanh địa chỉ
     static final String K_RESTORE = "restore"; // boolean: tự nhận diện và khôi phục từ tiếng Anh
     static final String K_AUTOFIX = "autofix"; // boolean: tự sửa lỗi gõ sai (dandg -> đang)
+    static final String K_VPASS = "vpass";     // boolean: gõ tiếng Việt trong ô mật khẩu hiện (ô đặt tên tệp hay dùng kiểu này)
     static final String K_COMPAT = "compat";   // boolean: gõ trực tiếp (xóa và chèn lại), mặc định bật
     static final String K_NUMROW = "numrow";   // boolean: hiện hàng số phía trên
     static final String K_PREVIEW = "preview"; // boolean: bong bóng phóng to phím khi gõ
