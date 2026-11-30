@@ -187,7 +187,7 @@ public class KeyboardService extends InputMethodService {
         int var = info.inputType & InputType.TYPE_MASK_VARIATION;
         directMode = cls != InputType.TYPE_CLASS_TEXT
                 || var == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || (var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD && !prefs.getBoolean(Cfg.K_VPASS, true))
                 || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
                 || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
@@ -473,8 +473,15 @@ public class KeyboardService extends InputMethodService {
         int base = special ? cSpecial : cKey;
         StateListDrawable s = new StateListDrawable();
         // Vùng chạm phủ kín ô phím; khoảng cách giữa các phím chỉ là phần vẽ (inset) nên bấm không bị hụt
-        s.addState(new int[]{android.R.attr.state_pressed}, inset(rounded(withAlpha(cPress, Math.max(keyAlpha, 80)))));
-        s.addState(new int[]{}, inset(rounded(withAlpha(base, keyAlpha))));
+        GradientDrawable pressed = rounded(withAlpha(cPress, Math.max(keyAlpha, 80)));
+        if (keyAlpha < 70) pressed.setStroke(dp(1), (cText & 0x00FFFFFF) | (0x99 << 24));
+        s.addState(new int[]{android.R.attr.state_pressed}, inset(pressed));
+        GradientDrawable normal = rounded(withAlpha(base, keyAlpha));
+        if (keyAlpha < 70) {
+            // Phím gần như trong suốt: vẽ viền mờ theo màu chữ để vẫn thấy rõ ranh giới từng phím
+            normal.setStroke(dp(1), (cText & 0x00FFFFFF) | (0x66 << 24));
+        }
+        s.addState(new int[]{}, inset(normal));
         return s;
     }
 
