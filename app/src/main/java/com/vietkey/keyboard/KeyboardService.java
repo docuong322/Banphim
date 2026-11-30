@@ -153,7 +153,7 @@ public class KeyboardService extends InputMethodService {
 
         keysBox = new LinearLayout(this);
         keysBox.setOrientation(LinearLayout.VERTICAL);
-        keysBox.setPadding(dp(3), dp(4), dp(3), dp(8));
+        keysBox.setPadding(dp(0.5f), dp(1), dp(0.5f), dp(5));
         panel.addView(keysBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -412,7 +412,6 @@ public class KeyboardService extends InputMethodService {
         tv.setBackground(keyBackground(special));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
-        lp.setMargins(dp(2.5f), dp(3), dp(2.5f), dp(3));
         tv.setLayoutParams(lp);
         tv.setTag(id);
         tv.setOnTouchListener(new KeyTouch(id));
@@ -429,7 +428,6 @@ public class KeyboardService extends InputMethodService {
         iv.setBackground(keyBackground(true));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
-        lp.setMargins(dp(2.5f), dp(3), dp(2.5f), dp(3));
         iv.setLayoutParams(lp);
         iv.setTag(id);
         iv.setOnTouchListener(new KeyTouch(id));
@@ -449,9 +447,14 @@ public class KeyboardService extends InputMethodService {
     private StateListDrawable keyBackground(boolean special) {
         int base = special ? cSpecial : cKey;
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_pressed}, rounded(withAlpha(cPress, Math.max(keyAlpha, 80))));
-        s.addState(new int[]{}, rounded(withAlpha(base, keyAlpha)));
+        // Vùng chạm phủ kín ô phím; khoảng cách giữa các phím chỉ là phần vẽ (inset) nên bấm không bị hụt
+        s.addState(new int[]{android.R.attr.state_pressed}, inset(rounded(withAlpha(cPress, Math.max(keyAlpha, 80)))));
+        s.addState(new int[]{}, inset(rounded(withAlpha(base, keyAlpha))));
         return s;
+    }
+
+    private android.graphics.drawable.Drawable inset(GradientDrawable g) {
+        return new android.graphics.drawable.InsetDrawable(g, dp(2.5f), dp(3), dp(2.5f), dp(3));
     }
 
     private GradientDrawable rounded(int color) {
