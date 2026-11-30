@@ -136,15 +136,23 @@ public class KeyboardService extends InputMethodService {
         root.addView(panel, plp);
 
         if (prefs.getLong(Cfg.K_IMG, 0) > 0 && Cfg.bgFile(this).exists()) {
-            Bitmap bmp = BitmapFactory.decodeFile(Cfg.bgFile(this).getAbsolutePath());
+            String path = Cfg.bgFile(this).getAbsolutePath();
+            BitmapFactory.Options bo = new BitmapFactory.Options();
+            bo.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bo);
+            int sample = 1;
+            while (bo.outWidth / (sample * 2) >= 1400) sample *= 2; // ảnh quá lớn thì giảm cỡ cho nhẹ
+            bo = new BitmapFactory.Options();
+            bo.inSampleSize = sample;
+            Bitmap bmp = BitmapFactory.decodeFile(path, bo);
             if (bmp != null) {
-                ImageView iv = new ImageView(this);
+                ImageView iv = new FillView(this);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setImageBitmap(bmp);
                 panel.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 int dim = prefs.getInt(Cfg.K_DIM, 25);
-                View shade = new View(this);
+                View shade = new FillView(this);
                 shade.setBackgroundColor((Math.min(80, dim) * 255 / 100) << 24);
                 panel.addView(shade, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -218,6 +226,23 @@ public class KeyboardService extends InputMethodService {
         hidePreview(null);
         hideAlt();
         setInputView(onCreateInputView());
+    }
+
+    /**
+     * Lớp phủ (ảnh nền, lớp tối) không được quyết định chiều cao bàn phím: nếu không, ảnh to làm
+     * bàn phím phình cao và đẩy lên mãi. Chỉ lấp đầy phần đã có do các phím quyết định.
+     */
+    private static final class FillView extends ImageView {
+        FillView(android.content.Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(wSpec) : 0;
+            int h = MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(hSpec) : 0;
+            setMeasuredDimension(w, h);
+        }
     }
 
     private int stripH() {
