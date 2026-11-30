@@ -24,7 +24,6 @@ import android.view.inputmethod.InputConnection;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupWindow;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -76,10 +75,11 @@ public class KeyboardService extends InputMethodService {
     private LinearLayout keysBox;
     private ImageView shiftView;
 
-    private PopupWindow preview;        // bong bóng phóng to phím đang nhấn
+    private FrameLayout panel;         // vùng bàn phím (nền + phím), nằm dưới dải trống dành cho bong bóng
+    private boolean previewShown;      // bong bóng phóng to phím đang nhấn (vẽ ngay trong view bàn phím)
     private TextView previewTv;
     private View previewOwner;
-    private PopupWindow altPopup;       // bảng chọn khi giữ phím
+    private View altPopup;       // bảng chọn khi giữ phím
     private TextView[] altViews = new TextView[0];
     private int altSel = 0;
     private int altLeft = 0;
@@ -124,7 +124,16 @@ public class KeyboardService extends InputMethodService {
     public View onCreateInputView() {
         loadStyle();
         root = new FrameLayout(this);
-        root.setBackgroundColor(cBg);
+        previewTv = null;
+        altPopup = null;
+        previewShown = false;
+        // Dải trong suốt phía trên bàn phím để vẽ bong bóng phóng to phím (không bị cắt ở hàng trên cùng)
+        panel = new FrameLayout(this);
+        panel.setBackgroundColor(cBg);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        plp.topMargin = stripH();
+        root.addView(panel, plp);
 
         if (prefs.getLong(Cfg.K_IMG, 0) > 0 && Cfg.bgFile(this).exists()) {
             Bitmap bmp = BitmapFactory.decodeFile(Cfg.bgFile(this).getAbsolutePath());
@@ -132,12 +141,12 @@ public class KeyboardService extends InputMethodService {
                 ImageView iv = new ImageView(this);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 iv.setImageBitmap(bmp);
-                root.addView(iv, new FrameLayout.LayoutParams(
+                panel.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 int dim = prefs.getInt(Cfg.K_DIM, 25);
                 View shade = new View(this);
                 shade.setBackgroundColor((Math.min(80, dim) * 255 / 100) << 24);
-                root.addView(shade, new FrameLayout.LayoutParams(
+                panel.addView(shade, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
         }
@@ -145,7 +154,7 @@ public class KeyboardService extends InputMethodService {
         keysBox = new LinearLayout(this);
         keysBox.setOrientation(LinearLayout.VERTICAL);
         keysBox.setPadding(dp(3), dp(4), dp(3), dp(8));
-        root.addView(keysBox, new FrameLayout.LayoutParams(
+        panel.addView(keysBox, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         buildKeys();
@@ -209,6 +218,22 @@ public class KeyboardService extends InputMethodService {
         hidePreview(null);
         hideAlt();
         setInputView(onCreateInputView());
+    }
+
+    private int stripH() {
+        return dp(76);
+    }
+
+    /** Dải trong suốt phía trên không nhận chạm và không đẩy ứng dụng lên: chỉ để vẽ bong bóng. */
+    @Override
+    public void onComputeInsets(InputMethodService.Insets outInsets) {
+        super.onComputeInsets(outInsets);
+        if (panel != null) {
+            int top = stripH();
+            outInsets.contentTopInsets = top;
+            outInsets.visibleTopInsets = top;
+            outInsets.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_VISIBLE;
+        }
     }
 
     @Override
@@ -465,17 +490,27 @@ public class KeyboardService extends InputMethodService {
         return (Character.isLetter(id.charAt(0)) && shift != 0) ? id.toUpperCase() : id;
     }
 
+    /** Đặt view con của root tại vị trí (tính theo màn hình) của phím. */
+    private void placeInRoot(View v, int screenX, int screenY, int w, int h) {
+        int[] rl = new int[2];
+        root.getLocationOnScreen(rl);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.leftMargin = screenX - rl[0];
+        lp.topMargin = Math.max(0, screenY - rl[1]);
+        if (v.getParent() == null) root.addView(v, lp);
+        else v.setLayoutParams(lp);
+    }
+
     private void showPreview(View key, String text) {
-        if (!prefs.getBoolean(Cfg.K_PREVIEW, true)) return;
+        if (!prefs.getBoolean(Cfg.K_PREVIEW, true) || root == null) return;
         try {
             if (previewTv == null) {
                 previewTv = new TextView(this);
                 previewTv.setGravity(Gravity.CENTER);
                 previewTv.setSingleLine(true);
                 previewTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
-                preview = new PopupWindow(previewTv, dp(60), dp(70), false);
-                preview.setTouchable(false);
-                preview.setClippingEnabled(false);
+                previewTv.setElevation(dp(8));
             }
             GradientDrawable g = new GradientDrawable();
             g.setColor(cKey | 0xFF000000);
@@ -489,17 +524,16 @@ public class KeyboardService extends InputMethodService {
             int h = key.getHeight() + dp(24);
             int[] loc = new int[2];
             key.getLocationOnScreen(loc);
-            int screenW = getResources().getDisplayMetrics().widthPixels;
-            int x = Math.max(dp(2), Math.min(screenW - w - dp(2), loc[0] + key.getWidth() / 2 - w / 2));
-            int y = Math.max(0, loc[1] - h + dp(10));
+            int[] rl = new int[2];
+            root.getLocationOnScreen(rl);
+            int x = Math.max(rl[0] + dp(2), Math.min(rl[0] + root.getWidth() - w - dp(2),
+                    loc[0] + key.getWidth() / 2 - w / 2));
+            int y = loc[1] - h + dp(10);
             previewOwner = key;
-            if (preview.isShowing()) {
-                preview.update(x, y, w, h);
-            } else {
-                preview.setWidth(w);
-                preview.setHeight(h);
-                preview.showAtLocation(root, Gravity.NO_GRAVITY, x, y);
-            }
+            placeInRoot(previewTv, x, y, w, h);
+            previewTv.setVisibility(View.VISIBLE);
+            previewTv.bringToFront();
+            previewShown = true;
         } catch (Exception ignored) {
             // Không hiện được bong bóng thì vẫn gõ bình thường
         }
@@ -508,8 +542,9 @@ public class KeyboardService extends InputMethodService {
     /** owner == null: ẩn bất kể phím nào. */
     private void hidePreview(View owner) {
         try {
-            if (preview != null && preview.isShowing() && (owner == null || owner == previewOwner)) {
-                preview.dismiss();
+            if (previewShown && previewTv != null && (owner == null || owner == previewOwner)) {
+                previewTv.setVisibility(View.GONE);
+                previewShown = false;
             }
         } catch (Exception ignored) {
         }
@@ -554,13 +589,15 @@ public class KeyboardService extends InputMethodService {
             int w = altItemW * opts.length;
             int[] loc = new int[2];
             key.getLocationOnScreen(loc);
-            int screenW = getResources().getDisplayMetrics().widthPixels;
-            altLeft = Math.max(dp(4), Math.min(screenW - w - dp(4), loc[0] + key.getWidth() / 2 - w / 2));
-            int y = Math.max(0, loc[1] - itemH - dp(6));
-            altPopup = new PopupWindow(strip, w, itemH, false);
-            altPopup.setTouchable(false);
-            altPopup.setClippingEnabled(false);
-            altPopup.showAtLocation(root, Gravity.NO_GRAVITY, altLeft, y);
+            int[] rl = new int[2];
+            root.getLocationOnScreen(rl);
+            altLeft = Math.max(rl[0] + dp(4), Math.min(rl[0] + root.getWidth() - w - dp(4),
+                    loc[0] + key.getWidth() / 2 - w / 2));
+            int y = loc[1] - itemH - dp(6);
+            strip.setElevation(dp(8));
+            altPopup = strip;
+            placeInRoot(strip, altLeft, y, w, itemH);
+            strip.bringToFront();
         } catch (Exception e) {
             altPopup = null;
         }
@@ -591,7 +628,7 @@ public class KeyboardService extends InputMethodService {
 
     private void hideAlt() {
         try {
-            if (altPopup != null && altPopup.isShowing()) altPopup.dismiss();
+            if (altPopup != null && root != null) root.removeView(altPopup);
         } catch (Exception ignored) {
         }
         altPopup = null;
