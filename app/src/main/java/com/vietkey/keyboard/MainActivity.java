@@ -268,6 +268,7 @@ public class MainActivity extends Activity {
         }
         heading("Phím & hiệu ứng");
         LinearLayout effects = card();
+        toggle(effects, "Trong suốt", "Chỉ giữ viền, chữ và biểu tượng trên mọi phím.", Cfg.K_OUTLINE, false);
         photoOptions = column();
         effects.addView(photoOptions);
         LinearLayout customTitle = heading("Tùy chỉnh màu");
@@ -313,11 +314,19 @@ public class MainActivity extends Activity {
         solid.setCompoundDrawables(current == 0 ? icon(R.drawable.ic_check, TEAL, 18) : null, null, null, null);
         solid.setBackground(button(current == 0 ? MINT : PAPER, 14));
         photoOptions.removeAllViews();
+        boolean outline = prefs.getBoolean(Cfg.K_OUTLINE, false);
+        for (int i = 1; i <= 2; i++) {
+            ((View) swatches[i].getParent()).setVisibility(outline ? View.GONE : View.VISIBLE);
+        }
         if (current != 0) {
-            toggle(photoOptions, "Vệt sáng khi chạm", "Ánh sáng lan trên ảnh nền", Cfg.K_GLOW, true);
+            toggle(photoOptions, "Nháy sáng khi chạm", "Chỉ làm sáng phím vừa nhấn.", Cfg.K_GLOW, true);
             slider(photoOptions, "Độ phủ trên ảnh", Cfg.K_DIM, 0, 80, 25, "%");
-            slider(photoOptions, "Độ đậm của phím", Cfg.K_PHOTO_ALPHA, 20, 100, 32, "%");
-        } else slider(photoOptions, "Độ đậm của phím", Cfg.K_ALPHA, 20, 100, 90, "%");
+        }
+        if (!outline) {
+            boolean photo = current != 0;
+            slider(photoOptions, "Độ đậm của phím", photo ? Cfg.K_PHOTO_ALPHA : Cfg.K_ALPHA,
+                    20, 100, photo ? 32 : 90, "%");
+        }
         if (Cfg.bgFile(this).isFile()) {
             if (current <= 0) {
                 TextView reuse = action("Dùng lại ảnh riêng", R.drawable.ic_photo);
@@ -354,6 +363,7 @@ public class MainActivity extends Activity {
     }
 
     private void layoutSettings() {
+        feedbackSettings();
         heading("Kích thước phím");
         LinearLayout size = card();
         toggle(size, "Hàng số", "Hiện dãy 1–0 phía trên hàng chữ", Cfg.K_NUMROW, true);
@@ -362,10 +372,21 @@ public class MainActivity extends Activity {
         LinearLayout landscape = card();
         toggle(landscape, "Tách đôi bàn phím", "Đưa phím về gần hai ngón cái", Cfg.K_SPLIT, true);
         slider(landscape, "Khoảng trống ở giữa", Cfg.K_GAP, 10, 50, 25, "%");
+    }
+
+    private void feedbackSettings() {
         heading("Phản hồi khi gõ");
         LinearLayout touch = card();
+        LinearLayout strength = column();
+        toggle(touch, "Rung khi nhấn", "Chạm phím mẫu để thử độ rung.", Cfg.K_HAPTIC, true, strength);
+        slider(strength, "Độ rung", Cfg.K_STRENGTH, 1, 100, KeySettings.DEFAULT_STRENGTH, "%");
+        touch.addView(strength);
+        LinearLayout volume = column();
+        toggle(touch, "Âm thanh phím", "Tự tắt khi điện thoại ở chế độ rung hoặc im lặng.",
+                Cfg.K_SOUND, false, volume);
+        slider(volume, "Âm lượng", Cfg.K_VOLUME, 1, 100, KeySettings.DEFAULT_VOLUME, "%");
+        touch.addView(volume);
         toggle(touch, "Phóng to chữ", "Hiện chữ vừa chạm phía trên phím", Cfg.K_PREVIEW, true);
-        toggle(touch, "Rung nhẹ", "Theo cài đặt rung của điện thoại", Cfg.K_HAPTIC, true);
     }
 
     private void typingSettings() {
@@ -395,6 +416,10 @@ public class MainActivity extends Activity {
     }
 
     private void toggle(LinearLayout parent, String name, String detail, String key, boolean def) {
+        toggle(parent, name, detail, key, def, null);
+    }
+
+    private void toggle(LinearLayout parent, String name, String detail, String key, boolean def, View controls) {
         LinearLayout line = row();
         pad(line, 0, 11, 0, 11);
         LinearLayout info = column();
@@ -405,8 +430,16 @@ public class MainActivity extends Activity {
         Switch sw = new Switch(this);
         sw.setChecked(prefs.getBoolean(key, def));
         sw.setContentDescription(name);
+        if (controls != null) controls.setVisibility(sw.isChecked() ? View.VISIBLE : View.GONE);
         sw.setOnCheckedChangeListener((v, checked) -> {
             prefs.edit().putBoolean(key, checked).apply();
+            if (controls != null) {
+                controls.setVisibility(checked ? View.VISIBLE : View.GONE);
+                if (checked && key.equals(Cfg.K_HAPTIC)) preview.feedback.vibrate(v);
+                if (checked && key.equals(Cfg.K_SOUND)) preview.feedback.sound("a");
+                return;
+            }
+            if (key.equals(Cfg.K_OUTLINE)) refreshPhoto();
             if (tab != 2) preview.refresh();
         });
         line.addView(sw);
@@ -415,6 +448,8 @@ public class MainActivity extends Activity {
     }
 
     private void slider(LinearLayout parent, String name, String key, int min, int max, int def, String unit) {
+        boolean vibration = key.equals(Cfg.K_STRENGTH);
+        boolean sound = key.equals(Cfg.K_VOLUME);
         int cur = prefs.getInt(key, def);
         LinearLayout title = row();
         title.addView(label(name, 15, INK, true), fill());
@@ -430,13 +465,18 @@ public class MainActivity extends Activity {
                 if (!user) return;
                 prefs.edit().putInt(key, p + min).apply();
                 amount.setText((p + min) + unit);
+                if (sound || vibration) return;
                 preview.removeCallbacks(repaint);
                 preview.postDelayed(repaint, 60);
             }
             @Override public void onStartTrackingTouch(SeekBar sb) {}
             @Override public void onStopTrackingTouch(SeekBar sb) {
-                preview.removeCallbacks(repaint);
-                preview.refresh();
+                if (vibration) preview.feedback.vibrate(sb);
+                else if (sound) preview.feedback.sound("a");
+                else {
+                    preview.removeCallbacks(repaint);
+                    preview.refresh();
+                }
             }
         });
         parent.addView(bar, lp(FULL, 44));

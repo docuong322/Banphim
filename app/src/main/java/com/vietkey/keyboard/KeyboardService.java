@@ -10,7 +10,6 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -238,7 +237,7 @@ public class KeyboardService extends InputMethodService {
         StringBuilder sb = new StringBuilder();
         sb.append(getResources().getConfiguration().orientation);
         java.util.Map<String, ?> settings = prefs.getAll();
-        for (String k : new String[]{Cfg.K_ALPHA, Cfg.K_PHOTO_ALPHA, Cfg.K_GLOW, Cfg.K_DIM,
+        for (String k : new String[]{Cfg.K_ALPHA, Cfg.K_PHOTO_ALPHA, Cfg.K_OUTLINE, Cfg.K_GLOW, Cfg.K_DIM,
                 Cfg.K_HEIGHT, Cfg.K_SPLIT, Cfg.K_GAP, Cfg.K_IMG,
                 Cfg.K_C_BG, Cfg.K_C_KEY, Cfg.K_C_SPECIAL, Cfg.K_C_TEXT}) {
             sb.append('|').append(String.valueOf(settings.get(k)));
@@ -359,10 +358,6 @@ public class KeyboardService extends InputMethodService {
         if (shiftView != null) {
             shiftView.setImageResource(shiftIcon());
         }
-    }
-
-    private void haptic(View v) {
-        if (prefs.getBoolean(Cfg.K_HAPTIC, true)) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
     }
 
     // ------------------------------------------------------------------ bong bóng phóng to phím
@@ -533,7 +528,7 @@ public class KeyboardService extends InputMethodService {
                     finishComposing();
                     lang.clear();
                     setSpaceHint(keyView, true);
-                    haptic(keyView);
+                    panel.feedback.vibrate(keyView);
                 } else {
                     String[] opts = altOptions(id);
                     if (opts != null) {
@@ -541,7 +536,7 @@ public class KeyboardService extends InputMethodService {
                         altShown = true;
                         hidePreview(null);
                         showAlt(keyView, opts);
-                        haptic(keyView);
+                        panel.feedback.vibrate(keyView);
                     }
                 }
             }
@@ -569,7 +564,7 @@ public class KeyboardService extends InputMethodService {
                 int code = nx > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
                 for (int i = 0; i < Math.abs(nx); i++) sendDownUpKeyEvents(code);
                 lastX += nx * stepX;
-                haptic(keyView);
+                panel.feedback.vibrate(keyView);
             }
             int ny = (int) ((e.getRawY() - lastY) / stepY);
             if (ny != 0) {
@@ -577,7 +572,7 @@ public class KeyboardService extends InputMethodService {
                 int code = ny > 0 ? KeyEvent.KEYCODE_DPAD_DOWN : KeyEvent.KEYCODE_DPAD_UP;
                 for (int i = 0; i < Math.abs(ny); i++) sendDownUpKeyEvents(code);
                 lastY += ny * stepY;
-                haptic(keyView);
+                panel.feedback.vibrate(keyView);
             }
         }
 
@@ -588,7 +583,7 @@ public class KeyboardService extends InputMethodService {
                     keyView = v;
                     v.drawableHotspotChanged(e.getX(), e.getY());
                     v.setPressed(true);
-                    haptic(v);
+                    panel.feedback.tap(v, id);
                     longFired = false;
                     cursorMode = false;
                     altShown = false;

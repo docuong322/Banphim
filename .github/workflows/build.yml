@@ -5,11 +5,16 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-java@v4
         with:
@@ -20,10 +25,43 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Test keyboard
+        shell: bash
+        run: |
+          sdk="$ANDROID_HOME/platforms/android-34/android.jar"
+          src=app/src/main/java/com/vietkey/keyboard
+          javac -encoding UTF-8 -cp "$sdk" -d build/check tests/KeyboardRegression.java \
+            "$src"/{DirectEdit,EditorPolicy,EnglishCollisions,LangContext,TelexEngine,KeySettings}.java
+          java -cp "build/check:$sdk" com.vietkey.keyboard.KeyboardRegression
+
       - name: Build APK
         run: gradle assembleRelease --no-daemon
 
+      - name: Sign and verify VietKey
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
+        shell: bash
+        env:
+          STORE: ${{ secrets.VIETKEY_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.VIETKEY_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key=$(mktemp "$RUNNER_TEMP/vietkey.XXXXXXXX")
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | tr -d '\r\n' | base64 --decode > "$key"
+          STORE_PASSWORD=$(printf '%s' "$STORE_PASSWORD" | tr -d '\r\n')
+          unset STORE
+          signer="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-type PKCS12 --ks-key-alias vietkey \
+            --ks-pass env:STORE_PASSWORD --key-pass env:STORE_PASSWORD \
+            --out app-release.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          unset STORE_PASSWORD
+          "$signer" verify --verbose --print-certs app-release.apk | tee "$RUNNER_TEMP/verify.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: f12be782a574964260a446f1a6558fc71b03095ae187d96d44455bb7603d6280' "$RUNNER_TEMP/verify.txt"
+
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         with:
           name: VietKey-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: app-release.apk
+          if-no-files-found: error

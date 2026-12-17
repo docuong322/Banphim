@@ -10,15 +10,14 @@ android {
         applicationId 'com.vietkey.keyboard'
         minSdk 24
         targetSdk 34
-        versionCode 2
-        versionName '1.1'
+        versionCode 3
+        versionName '1.2'
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Ký bằng khóa debug để APK cài được ngay, không cần tự tạo keystore.
-            signingConfig signingConfigs.debug
+            // GitHub Actions ký APK sau khi build, bằng khóa phát hành cố định.
         }
     }
 

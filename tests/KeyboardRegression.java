@@ -119,8 +119,37 @@ public final class KeyboardRegression {
         check("hoc".contentEquals(buffer), "undo tone");
     }
 
+    private static void keySettings() {
+        int base = 0xFF325A6F, text = 0xFFFFFFFF;
+        for (int opacity : new int[]{20, 32, 90, 100}) {
+            for (boolean photo : new boolean[]{false, true}) {
+                check(KeySettings.stroke(text, true, photo, opacity) >>> 24 > 0, "visible outline");
+                check(KeySettings.fill(base, true, false, false, opacity) == 0, "transparent letter");
+                check(KeySettings.fill(base, true, false, true, opacity) == 0, "transparent function");
+                check(KeySettings.fill(base, true, true, true, opacity) == 0, "transparent enter");
+                check(KeySettings.fill(base, false, false, false, opacity) >>> 24 == 255 * opacity / 100,
+                        "restored opacity");
+                check(KeySettings.fill(base, false, false, true, opacity) >>> 24
+                        == 255 * Math.min(opacity + 14, 100) / 100, "bounded function opacity");
+            }
+        }
+        check(KeySettings.flashFill(text, true, true) == 0, "no tap fill on outline");
+        check(KeySettings.flashFill(text, false, false) == 0, "flash off");
+        check(KeySettings.flashFill(text, false, true) >>> 24 < 50, "soft flash");
+        check(KeySettings.FLASH_MS <= 150, "short flash");
+        for (int i = 1; i <= 100; i++) {
+            int amplitude = KeySettings.amplitude(i);
+            check(amplitude > 0 && amplitude <= 255 && amplitude >= KeySettings.amplitude(i - 1), "amplitude");
+            int ms = KeySettings.durationMs(i, false);
+            check(ms > 0 && ms <= 32 && ms >= KeySettings.durationMs(i - 1, false), "duration fallback");
+            check(KeySettings.volume(i) > KeySettings.volume(i - 1), "volume");
+        }
+        check(KeySettings.volume(-1) == 0 && KeySettings.volume(101) == 1, "volume range");
+    }
+
     public static void main(String[] args) throws Exception {
         EnglishCollisions.load(new FileInputStream("app/src/main/assets/en_words.txt"));
+        keySettings();
         fieldTypes();
         KeyboardRegression t = new KeyboardRegression();
         t.editing();

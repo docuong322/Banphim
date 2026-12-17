@@ -17,6 +17,10 @@ final class Cfg {
     static final String K_GAP = "gap";         // int 10..50: độ rộng khoảng trống ở giữa (%)
     static final String K_MODERN = "modern";   // boolean: hoà/thuý (kiểu mới)
     static final String K_HAPTIC = "haptic";   // boolean: rung khi gõ
+    static final String K_STRENGTH = "strength";
+    static final String K_SOUND = "sound";
+    static final String K_VOLUME = "volume";
+    static final String K_OUTLINE = "outline";
     static final String K_URI_VI = "uri_vi";   // boolean: gõ tiếng Việt trong ô URL / thanh địa chỉ
     static final String K_RESTORE = "restore"; // boolean: tự nhận diện và khôi phục từ tiếng Anh
     static final String K_AUTOFIX = "autofix"; // boolean: tự sửa lỗi gõ sai (dandg -> đang)

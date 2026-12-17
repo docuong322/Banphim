@@ -1,4 +1,4 @@
-# VietKey 1.1 · Bàn phím Telex cho Android
+# VietKey 1.2 · Bàn phím Telex cho Android
 
 VietKey dùng được từ Android 7.0 (API 24). Bàn phím xử lý chữ và ảnh ngay trên thiết bị, không yêu cầu quyền Internet.
 
@@ -9,7 +9,11 @@ VietKey dùng được từ Android 7.0 (API 24). Bàn phím xử lý chữ và 
 3. Mở VietKey, nhấn **Bật VietKey** rồi bật công tắc trong cài đặt Android. Quay lại ứng dụng, nhấn **Chọn VietKey** và chọn bàn phím.
 4. Chạm ô **Thử gõ tiếng Việt…** để kiểm tra. Phím **VI/EN** đổi ngôn ngữ và ghi nhớ lựa chọn.
 
-Bản build dùng khóa debug của máy chạy GitHub Actions. Các lần build có thể khác chữ ký. Nếu Android báo xung đột chữ ký, hãy ghi lại cài đặt trước khi gỡ bản cũ. Gỡ ứng dụng sẽ xóa tùy chỉnh và bản sao ảnh riêng trong VietKey.
+### Cài đè và giữ cài đặt
+
+**Từ bản 1.2**, các APK phát hành qua GitHub Actions dùng chung khóa ký. Mở APK bản mới và chọn **Cập nhật** để giữ tùy chỉnh. Các bản 1.0 và 1.1 từng dùng khóa debug khác nhau. [Android kiểm tra chữ ký khi cập nhật](https://developer.android.com/studio/publish/app-signing#considerations).
+
+**Khi chuyển từ bản cũ sang 1.2**, hãy ghi lại cài đặt và giữ ảnh gốc trong thư viện. Chuyển tạm sang bàn phím khác, gỡ VietKey cũ, cài bản 1.2 rồi bật lại VietKey. Gỡ ứng dụng sẽ xóa cài đặt và bản sao ảnh riêng trong ứng dụng.
 
 ## Giao diện
 
@@ -17,9 +21,11 @@ Bản build dùng khóa debug của máy chạy GitHub Actions. Các lần build
 | --- | --- | --- | --- |
 | ![Hạ Long](app/src/main/res/drawable-nodpi/wall_mist.jpg) | ![Chiều hồng](app/src/main/res/drawable-nodpi/wall_peach.jpg) | ![Cực quang](app/src/main/res/drawable-nodpi/wall_aurora.jpg) | ![Mùa lúa](app/src/main/res/drawable-nodpi/wall_tea.jpg) |
 
-- Chọn một ảnh mẫu, **Ảnh của tôi** hoặc **Dùng nền trơn**. Chạm các phím trong bản xem trước để thử vệt sáng. Bạn có thể tắt **Vệt sáng khi chạm** ở mục **Phím & hiệu ứng** khi dùng ảnh nền.
+- Chọn một ảnh mẫu, **Ảnh của tôi** hoặc **Dùng nền trơn**. Trong **Giao diện → Phím & hiệu ứng**, bật **Trong suốt** để chỉ giữ viền, chữ và biểu tượng của mọi phím, kể cả Enter. Tắt để khôi phục màu và độ đậm đã chọn.
+- Khi có ảnh nền, **Nháy sáng khi chạm** làm sáng nhẹ vùng phím được nhấn. Chạm bàn phím mẫu để thử.
 - Chọn trong 9 bảng màu hoặc chỉnh riêng màu nền, phím, phím chức năng và chữ. Tăng độ phủ trên ảnh để chữ dễ đọc hơn. Độ đậm phím được lưu riêng cho nền trơn và nền ảnh.
-- Trong **Bố cục**, điều chỉnh chiều cao, hàng số, chế độ tách đôi khi xoay ngang, rung và phóng to chữ.
+- Trong **Bố cục → Phản hồi khi gõ**, bật hoặc tắt riêng rung và âm thanh. Kéo thanh **Độ rung** hoặc **Âm lượng** rồi thả để thử. Âm thanh mặc định tắt và không phát khi máy ở chế độ rung hoặc im lặng. Trên máy không hỗ trợ chỉnh biên độ rung, VietKey điều chỉnh thời gian rung.
+- Mục **Bố cục** cũng có chiều cao, hàng số, chế độ tách đôi khi xoay ngang và phóng to chữ.
 - Giữ phím chữ rồi trượt để chọn chữ hoa, số hoặc ký hiệu. Giữ phím cách và vuốt để di chuyển con trỏ.
 
 ## Thử gõ trên Shopee
@@ -48,14 +54,16 @@ VietKey dùng chế độ gõ trực tiếp trong Shopee Việt Nam và các ô 
 
 Mã Java ở `app/src/main/java/com/vietkey/keyboard/`. `KeyboardPanel` và `KeyLayout` dùng chung cho cài đặt và bàn phím thật. `EditorPolicy` chọn chế độ nhập, `DirectEdit` gửi thay đổi qua InputConnection. `TelexEngine`, `LangContext` và từ điển ở `app/src/main/assets/en_words.txt` xử lý ngôn ngữ.
 
-Dùng JDK 17, Android SDK 34 và Gradle 8.7. Chạy `gradle assembleRelease` để build tại máy. Chạy bộ kiểm thử mô phỏng từ thư mục gốc bằng Bash với biến `ANDROID_HOME` trỏ tới Android SDK.
+Dùng JDK 17, Android SDK 34 và Gradle 8.7. Chạy `gradle assembleDebug` để thử tại máy, hoặc `gradle assembleRelease` để tạo bản chưa ký. Khi phát hành, tăng `versionCode` và cập nhật `versionName` trong `app/build.gradle`. GitHub Actions ký APK của nhánh `main` và `master` bằng khóa phát hành trong Actions Secrets, kiểm tra chứng chỉ rồi mới cho tải xuống. Không đưa khóa hoặc mật khẩu vào kho mã.
+
+Chạy bộ kiểm thử mô phỏng từ thư mục gốc bằng Bash với biến `ANDROID_HOME` trỏ tới Android SDK.
 
 ```bash
 sdk="$ANDROID_HOME/platforms/android-34/android.jar"
 src=app/src/main/java/com/vietkey/keyboard
 javac -encoding UTF-8 -cp "$sdk" -d build/check tests/KeyboardRegression.java \
-  "$src"/{DirectEdit,EditorPolicy,EnglishCollisions,LangContext,TelexEngine}.java
+  "$src"/{DirectEdit,EditorPolicy,EnglishCollisions,LangContext,TelexEngine,KeySettings}.java
 java -cp "build/check:$sdk" com.vietkey.keyboard.KeyboardRegression
 ```
 
-Kiểm thử mô phỏng bao gồm các kiểu ô nhập, Telex, gõ lẫn Anh–Việt, xóa lùi, sửa từ cũ và ô tìm kiếm hạn chế đọc văn bản. Cần kiểm tra thêm trên thiết bị thật để xác nhận hành vi của từng phiên bản Shopee.
+Kiểm thử mô phỏng bao gồm màu phím trong suốt, mức rung, âm lượng, các kiểu ô nhập, Telex, gõ lẫn Anh–Việt, xóa lùi, sửa từ cũ và ô tìm kiếm hạn chế đọc văn bản. Cần kiểm tra thêm trên thiết bị thật để xác nhận hành vi của từng phiên bản Shopee.
