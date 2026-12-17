@@ -24,7 +24,13 @@ final class Cfg {
     static final String K_COMPAT = "compat";   // boolean: gõ trực tiếp (xóa và chèn lại), mặc định bật
     static final String K_NUMROW = "numrow";   // boolean: hiện hàng số phía trên
     static final String K_PREVIEW = "preview"; // boolean: bong bóng phóng to phím khi gõ
-    static final String K_IMG = "img";         // long: dấu thời gian ảnh nền (0 = không có)
+    static final String K_IMG = "img"; // 0 nền trơn, -1..-4 ảnh mẫu, số dương là mốc lưu ảnh riêng
+    static final String K_PHOTO_ALPHA = "photo_alpha";
+    static final String K_GLOW = "glow";
+    static final String K_SHOPEE_DEL = "shopee_del";
+    static final int[] WALLS = {R.drawable.wall_mist, R.drawable.wall_peach,
+            R.drawable.wall_aurora, R.drawable.wall_tea};
+    static final String[] WALL_NAMES = {"Hạ Long", "Chiều hồng", "Cực quang", "Mùa lúa"};
     static final String K_VI = "vi";           // boolean: đang ở chế độ tiếng Việt
 
     static final String K_C_BG = "c_bg";
@@ -39,12 +45,12 @@ final class Cfg {
     private static final int[] COLOR_THEME_IDX = {0, 1, 2, 4};
 
     static final String[] THEME_NAMES = {
-            "Tối", "Sáng", "Xanh dương", "Hồng", "Xanh lá", "Tím", "Cam", "Đen tuyền (AMOLED)", "Đỏ rượu"};
+            "Đêm biển", "Sương", "Đại dương", "Hoa đào", "Rừng", "Oải hương", "Mơ", "AMOLED", "Đỏ rượu"};
 
     /** nền, phím thường, phím chức năng, (không dùng), màu chữ */
     static final int[][] THEMES = {
-            {0xFF1B1B1F, 0xFF3A3A42, 0xFF2A2A30, 0, 0xFFFFFFFF},
-            {0xFFE8EAED, 0xFFFFFFFF, 0xFFC9CDD3, 0, 0xFF202124},
+            {0xFF10232C, 0xFF304957, 0xFF1C3541, 0, 0xFFFFFFFF},
+            {0xFFE2EAEF, 0xFFFFFFFF, 0xFFC3D6DF, 0, 0xFF152938},
             {0xFF0B3D5C, 0xFF1F6F9F, 0xFF155578, 0, 0xFFFFFFFF},
             {0xFFFCE4EC, 0xFFFFFFFF, 0xFFF8BBD0, 0, 0xFF4A1A2C},
             {0xFF143D2B, 0xFF2E7D5B, 0xFF1F5C42, 0, 0xFFFFFFFF},
@@ -75,7 +81,12 @@ final class Cfg {
     }
 
     static SharedPreferences prefs(Context c) {
-        return c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        SharedPreferences p = c.getSharedPreferences(FILE, Context.MODE_PRIVATE);
+        if (!p.contains(K_IMG)) p.edit().putLong(K_IMG, p.getAll().isEmpty() ? -1L : 0L).apply();
+        if (p.getLong(K_IMG, 0) > 0 && !p.contains(K_PHOTO_ALPHA)) {
+            p.edit().putInt(K_PHOTO_ALPHA, p.getInt(K_ALPHA, 32)).apply();
+        }
+        return p;
     }
 
     static File bgFile(Context c) {

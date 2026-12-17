@@ -2,11 +2,7 @@ package com.vietkey.keyboard;
 
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
-import android.graphics.PorterDuff;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +25,8 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.HashMap;
 
+import static com.vietkey.keyboard.KeyLayout.*;
+
 /**
  * Bàn phím tiếng Việt (Telex).
  *
@@ -40,18 +38,6 @@ import java.util.HashMap;
  *  - Hàng số, bong bóng phóng to phím, giữ phím để chọn chữ hoa hoặc số/ký tự, vuốt phím cách để di chuyển con trỏ.
  */
 public class KeyboardService extends InputMethodService {
-
-    private static final String[] NUM_ROW = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"};
-    private static final String[][] LETTER_ROWS = {
-            {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
-            {"a", "s", "d", "f", "g", "h", "j", "k", "l"},
-            {"SHIFT", "z", "x", "c", "v", "b", "n", "m", "DEL"}
-    };
-    private static final String[] BOTTOM = {"SYM", ",", "LANG", "SPACE", ".", "ENTER"};
-    private static final String[] SYM1 = {"@", "#", "$", "%", "&", "-", "+", "(", ")", "/"};
-    private static final String[] SYM2_OLD = {"=", "~", "*", "\"", "'", ":", ";", "!", "?", "DEL"};
-    private static final String[] SYM2_NEW = {"*", "\"", "'", ":", ";", "!", "?", "_", "=", "~"};
-    private static final String[] SYM3_NEW = {"[", "]", "{", "}", "<", ">", "\\", "|", "^", "DEL"};
 
     /** Giữ phím chữ thì ngoài chữ hoa còn có số hoặc ký tự này (t: T, 5   a: A, @). */
     private static final HashMap<String, String> ALT = new HashMap<>();
@@ -75,7 +61,7 @@ public class KeyboardService extends InputMethodService {
     private LinearLayout keysBox;
     private ImageView shiftView;
 
-    private FrameLayout panel;         // vùng bàn phím (nền + phím), nằm dưới dải trống dành cho bong bóng
+    private KeyboardPanel panel;         // vùng bàn phím (nền + phím), nằm dưới dải trống dành cho bong bóng
     private boolean previewShown;      // bong bóng phóng to phím đang nhấn (vẽ ngay trong view bàn phím)
     private TextView previewTv;
     private View previewOwner;
@@ -87,18 +73,18 @@ public class KeyboardService extends InputMethodService {
     private String[] altOpts = new String[0];
 
     private boolean viMode = true;
-    private boolean directMode = false; // mật khẩu, email, số: gõ thẳng
-    private boolean compat = true;      // gõ trực tiếp (xóa và chèn lại)
+    private EditorPolicy editor;
+    private String fieldPackage;
+    private int fieldId;
+    private boolean useDeleteKey;
+    private String displayed = "";
     private boolean symbols = false;
     private int shift = 0;              // 0 tắt, 1 một lần, 2 khóa
     private long lastShiftTap = 0;
     private long lastEdit = 0;
-    private int compLen = 0;            // độ dài từ đang chèn (gõ trực tiếp)
-    private boolean nullInput = false;  // ô nhập kiểu TYPE_NULL: chỉ nhận phím, không nhận văn bản
     private String builtSig = "";
 
-    private int cBg, cKey, cSpecial, cPress, cText;
-    private int keyAlpha;
+    private int cKey, cPress, cText;
     private int rowHeightDp;
     private boolean splitNow;
     private float gapWeight;
@@ -115,6 +101,7 @@ public class KeyboardService extends InputMethodService {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
         hidePreview(null);
         hideAlt();
         super.onDestroy();
@@ -128,36 +115,11 @@ public class KeyboardService extends InputMethodService {
         altPopup = null;
         previewShown = false;
         // Dải trong suốt phía trên bàn phím để vẽ bong bóng phóng to phím (không bị cắt ở hàng trên cùng)
-        panel = new FrameLayout(this);
-        panel.setBackgroundColor(cBg);
+        panel = new KeyboardPanel(this, prefs, false);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         plp.topMargin = stripH();
         root.addView(panel, plp);
-
-        if (prefs.getLong(Cfg.K_IMG, 0) > 0 && Cfg.bgFile(this).exists()) {
-            String path = Cfg.bgFile(this).getAbsolutePath();
-            BitmapFactory.Options bo = new BitmapFactory.Options();
-            bo.inJustDecodeBounds = true;
-            BitmapFactory.decodeFile(path, bo);
-            int sample = 1;
-            while (bo.outWidth / (sample * 2) >= 1400) sample *= 2; // ảnh quá lớn thì giảm cỡ cho nhẹ
-            bo = new BitmapFactory.Options();
-            bo.inSampleSize = sample;
-            Bitmap bmp = BitmapFactory.decodeFile(path, bo);
-            if (bmp != null) {
-                ImageView iv = new FillView(this);
-                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iv.setImageBitmap(bmp);
-                panel.addView(iv, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                int dim = prefs.getInt(Cfg.K_DIM, 25);
-                View shade = new FillView(this);
-                shade.setBackgroundColor((Math.min(80, dim) * 255 / 100) << 24);
-                panel.addView(shade, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            }
-        }
 
         keysBox = new LinearLayout(this);
         keysBox.setOrientation(LinearLayout.VERTICAL);
@@ -173,28 +135,24 @@ public class KeyboardService extends InputMethodService {
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
-        engine.clear();
-        lang.clear();
-        compLen = 0;
         hidePreview(null);
         hideAlt();
-        engine.setModernTone(prefs.getBoolean(Cfg.K_MODERN, false));
+        EditorPolicy next = new EditorPolicy(info.packageName, info.inputType, info.imeOptions,
+                prefs.getBoolean(Cfg.K_COMPAT, true), prefs.getBoolean(Cfg.K_URI_VI, true),
+                prefs.getBoolean(Cfg.K_VPASS, true));
         viMode = prefs.getBoolean(Cfg.K_VI, true);
-        compat = prefs.getBoolean(Cfg.K_COMPAT, true);
-        nullInput = info.inputType == InputType.TYPE_NULL;
-
-        int cls = info.inputType & InputType.TYPE_MASK_CLASS;
-        int var = info.inputType & InputType.TYPE_MASK_VARIATION;
-        directMode = cls != InputType.TYPE_CLASS_TEXT
-                || var == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                || (var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD && !prefs.getBoolean(Cfg.K_VPASS, true))
-                || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
-                || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-                || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
-                // Thanh địa chỉ trình duyệt (Chrome, Cốc Cốc) là ô URL: mặc định vẫn gõ tiếng Việt
-                || (var == InputType.TYPE_TEXT_VARIATION_URI && !prefs.getBoolean(Cfg.K_URI_VI, true));
-        symbols = cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
-                || cls == InputType.TYPE_CLASS_DATETIME;
+        // Khi ứng dụng cập nhật gợi ý, Android có thể khởi động lại cùng ô giữa từ.
+        boolean resume = restarting && editor != null && editor.direct && editor.telex
+                && next.direct && next.telex && viMode && fieldId == info.fieldId
+                && info.packageName != null && info.packageName.equals(fieldPackage)
+                && info.initialSelStart == info.initialSelEnd && info.initialSelStart != 0;
+        editor = next;
+        fieldPackage = info.packageName;
+        fieldId = info.fieldId;
+        useDeleteKey = editor.limited || (editor.shopee && prefs.getBoolean(Cfg.K_SHOPEE_DEL, false));
+        if (!resume || !compositionIntact(getCurrentInputConnection())) resetWord(null);
+        engine.setModernTone(prefs.getBoolean(Cfg.K_MODERN, false));
+        symbols = editor.numeric;
 
         shift = 0;
         if (!signature().equals(builtSig)) {
@@ -208,12 +166,13 @@ public class KeyboardService extends InputMethodService {
     @Override
     public void onFinishInput() {
         super.onFinishInput();
-        engine.clear();
-        compLen = 0;
+        resetWord(null);
+        editor = null;
     }
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
+        handler.removeCallbacksAndMessages(null);
         hidePreview(null);
         hideAlt();
         finishComposing(); // đóng bàn phím giữa chừng: chốt từ đang gõ
@@ -226,23 +185,6 @@ public class KeyboardService extends InputMethodService {
         hidePreview(null);
         hideAlt();
         setInputView(onCreateInputView());
-    }
-
-    /**
-     * Lớp phủ (ảnh nền, lớp tối) không được quyết định chiều cao bàn phím: nếu không, ảnh to làm
-     * bàn phím phình cao và đẩy lên mãi. Chỉ lấp đầy phần đã có do các phím quyết định.
-     */
-    private static final class FillView extends ImageView {
-        FillView(android.content.Context c) {
-            super(c);
-        }
-
-        @Override
-        protected void onMeasure(int wSpec, int hSpec) {
-            int w = MeasureSpec.getMode(wSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(wSpec) : 0;
-            int h = MeasureSpec.getMode(hSpec) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(hSpec) : 0;
-            setMeasuredDimension(w, h);
-        }
     }
 
     private int stripH() {
@@ -270,28 +212,24 @@ public class KeyboardService extends InputMethodService {
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd,
                                   int candStart, int candEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd);
-        // Thông báo đến ngay sau khi tự gõ thì bỏ qua. Về sau, nếu từ đang soạn không còn nằm ngay
-        // trước con trỏ (người dùng chạm sang chỗ khác) thì bắt đầu từ mới. Kiểm tra bằng nội dung thật,
-        // không dựa vào vùng soạn thảo mà ô nhập báo về, vì nhiều ô (tìm kiếm, trình duyệt) báo sai.
-        if (SystemClock.uptimeMillis() - lastEdit < 400 || engine.isEmpty()) return;
+        if (engine.isEmpty() || editor == null) return;
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null && !compositionIntact(ic)) resetWord(ic);
+        if (newSelStart != newSelEnd || (newSelStart == 0 && oldSelStart > 0)
+                || (SystemClock.uptimeMillis() - lastEdit >= 300 && !compositionIntact(ic))) {
+            resetWord(ic);
+        }
     }
 
-    /** Từ đang soạn còn nằm ngay trước con trỏ không? Trả về true nếu ô nhập không cho đọc để kiểm tra. */
     private boolean compositionIntact(InputConnection ic) {
-        String shown = engine.text();
-        if (shown.isEmpty()) return true;
-        CharSequence before = ic.getTextBeforeCursor(shown.length(), 0);
-        if (before == null || before.length() == 0) return true;
-        return before.toString().equals(shown);
+        if (ic == null || editor == null) return false;
+        return displayed.isEmpty() || editor.limited || DirectEdit.matches(ic, displayed, editor.shopee || editor.search);
     }
 
     private void resetWord(InputConnection ic) {
         engine.clear();
         lang.clear();
-        compLen = 0;
-        if (!compat && ic != null) ic.finishComposingText();
+        displayed = "";
+        if (ic != null && editor != null && !editor.direct) ic.finishComposingText();
     }
 
     // ------------------------------------------------------------------ dựng bàn phím
@@ -299,20 +237,19 @@ public class KeyboardService extends InputMethodService {
     private String signature() {
         StringBuilder sb = new StringBuilder();
         sb.append(getResources().getConfiguration().orientation);
-        for (String k : new String[]{Cfg.K_ALPHA, Cfg.K_DIM, Cfg.K_HEIGHT, Cfg.K_SPLIT, Cfg.K_GAP, Cfg.K_IMG,
+        java.util.Map<String, ?> settings = prefs.getAll();
+        for (String k : new String[]{Cfg.K_ALPHA, Cfg.K_PHOTO_ALPHA, Cfg.K_GLOW, Cfg.K_DIM,
+                Cfg.K_HEIGHT, Cfg.K_SPLIT, Cfg.K_GAP, Cfg.K_IMG,
                 Cfg.K_C_BG, Cfg.K_C_KEY, Cfg.K_C_SPECIAL, Cfg.K_C_TEXT}) {
-            sb.append('|').append(String.valueOf(prefs.getAll().get(k)));
+            sb.append('|').append(String.valueOf(settings.get(k)));
         }
         return sb.toString();
     }
 
     private void loadStyle() {
-        cBg = Cfg.color(prefs, 0);
         cKey = Cfg.color(prefs, 1);
-        cSpecial = Cfg.color(prefs, 2);
         cText = Cfg.color(prefs, 3);
         cPress = Cfg.pressColor(cKey);
-        keyAlpha = Math.max(20, Math.min(100, prefs.getInt(Cfg.K_ALPHA, 90)));
         boolean landscape = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         float h = Math.max(36, Math.min(70, prefs.getInt(Cfg.K_HEIGHT, 50)));
         rowHeightDp = Math.round(landscape ? h * 0.8f : h);
@@ -320,34 +257,13 @@ public class KeyboardService extends InputMethodService {
         gapWeight = Math.max(10, Math.min(50, prefs.getInt(Cfg.K_GAP, 25))) / 10f;
     }
 
-    private ArrayList<String[]> layoutRows() {
-        boolean numRow = prefs.getBoolean(Cfg.K_NUMROW, true);
-        ArrayList<String[]> rows = new ArrayList<>();
-        if (!symbols) {
-            if (numRow) rows.add(NUM_ROW);
-            rows.add(LETTER_ROWS[0]);
-            rows.add(LETTER_ROWS[1]);
-            rows.add(LETTER_ROWS[2]);
-        } else {
-            rows.add(NUM_ROW);
-            rows.add(SYM1);
-            if (numRow) {
-                rows.add(SYM2_NEW);
-                rows.add(SYM3_NEW);
-            } else {
-                rows.add(SYM2_OLD);
-            }
-        }
-        rows.add(BOTTOM);
-        return rows;
-    }
-
     private void buildKeys() {
         if (keysBox == null) return;
+        handler.removeCallbacksAndMessages(null);
         keysBox.removeAllViews();
         letterViews.clear();
         shiftView = null;
-        for (String[] ids : layoutRows()) keysBox.addView(buildRow(ids));
+        for (String[] ids : layoutRows(prefs, symbols)) keysBox.addView(buildRow(ids));
         refreshLetters();
     }
 
@@ -379,7 +295,7 @@ public class KeyboardService extends InputMethodService {
                 }
                 continue;
             }
-            if (id.equals("SHIFT") || id.equals("ENTER")) {
+            if (id.equals("SHIFT") || id.equals("ENTER") || id.equals("DEL")) {
                 row.addView(makeIconKey(id, weightFor(id)));
                 continue;
             }
@@ -401,103 +317,33 @@ public class KeyboardService extends InputMethodService {
 
     private String labelFor(String id) {
         switch (id) {
-            case "DEL": return "⌫";
             case "SYM": return symbols ? "ABC" : "?123";
             case "LANG": return viMode ? "VI" : "EN";
             default: return id;
         }
     }
 
-    private float weightFor(String id) {
-        switch (id) {
-            case "SHIFT":
-            case "DEL":
-            case "SYM":
-            case "ENTER":
-                return 1.5f;
-            case "LANG":
-                return 1.2f;
-            default:
-                return 1f;
-        }
-    }
-
-    private boolean isSpecial(String id) {
-        return id.length() > 1 && !id.equals("SPACE");
-    }
-
     private TextView makeKey(String id, String label, float weight) {
-        TextView tv = new TextView(this);
-        tv.setText(label);
-        tv.setGravity(Gravity.CENTER);
-        tv.setTextColor(cText);
-        tv.setSingleLine(true);
-        boolean special = isSpecial(id);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, special ? 15 : (id.equals("SPACE") ? 14 : 21));
-        tv.setBackground(keyBackground(special));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
-        tv.setLayoutParams(lp);
-        tv.setTag(id);
+        TextView tv = (TextView) panel.keyView(id, label, weight, 0);
         tv.setOnTouchListener(new KeyTouch(id));
         if (id.length() == 1 && Character.isLetter(id.charAt(0))) letterViews.add(tv);
         return tv;
     }
 
-    /** Phím Shift và Enter: vẽ mũi tên bằng hình vector, to và cân đối ở mọi cỡ phím. */
     private ImageView makeIconKey(String id, float weight) {
-        ImageView iv = new ImageView(this);
-        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setPadding(dp(7), dp(7), dp(7), dp(7));
-        iv.setColorFilter(cText, PorterDuff.Mode.SRC_IN);
-        iv.setBackground(keyBackground(true));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.MATCH_PARENT, weight);
-        iv.setLayoutParams(lp);
-        iv.setTag(id);
+        boolean search = editor != null && editor.search;
+        int icon = id.equals("SHIFT") ? shiftIcon() : id.equals("DEL") ? R.drawable.ic_delete
+                : search ? R.drawable.ic_search : R.drawable.ic_enter;
+        String label = id.equals("SHIFT") ? "Viết hoa" : id.equals("DEL") ? "Xóa"
+                : search ? "Tìm kiếm" : "Enter";
+        ImageView iv = (ImageView) panel.keyView(id, label, weight, icon);
         iv.setOnTouchListener(new KeyTouch(id));
-        if (id.equals("ENTER")) {
-            iv.setImageResource(R.drawable.ic_enter);
-        } else {
-            shiftView = iv;
-            iv.setImageResource(shiftIcon());
-        }
+        if (id.equals("SHIFT")) shiftView = iv;
         return iv;
     }
 
     private int shiftIcon() {
         return shift == 2 ? R.drawable.ic_caps : shift == 1 ? R.drawable.ic_shift_on : R.drawable.ic_shift;
-    }
-
-    private StateListDrawable keyBackground(boolean special) {
-        int base = special ? cSpecial : cKey;
-        StateListDrawable s = new StateListDrawable();
-        // Vùng chạm phủ kín ô phím; khoảng cách giữa các phím chỉ là phần vẽ (inset) nên bấm không bị hụt
-        GradientDrawable pressed = rounded(withAlpha(cPress, Math.max(keyAlpha, 80)));
-        if (keyAlpha < 70) pressed.setStroke(dp(1), (cText & 0x00FFFFFF) | (0x99 << 24));
-        s.addState(new int[]{android.R.attr.state_pressed}, inset(pressed));
-        GradientDrawable normal = rounded(withAlpha(base, keyAlpha));
-        if (keyAlpha < 70) {
-            // Phím gần như trong suốt: vẽ viền mờ theo màu chữ để vẫn thấy rõ ranh giới từng phím
-            normal.setStroke(dp(1), (cText & 0x00FFFFFF) | (0x66 << 24));
-        }
-        s.addState(new int[]{}, inset(normal));
-        return s;
-    }
-
-    private android.graphics.drawable.Drawable inset(GradientDrawable g) {
-        return new android.graphics.drawable.InsetDrawable(g, dp(2.5f), dp(3), dp(2.5f), dp(3));
-    }
-
-    private GradientDrawable rounded(int color) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(color);
-        g.setCornerRadius(dp(7));
-        return g;
-    }
-
-    private static int withAlpha(int color, int percent) {
-        return (color & 0x00FFFFFF) | ((percent * 255 / 100) << 24);
     }
 
     private int dp(float v) {
@@ -740,6 +586,7 @@ public class KeyboardService extends InputMethodService {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     keyView = v;
+                    v.drawableHotspotChanged(e.getX(), e.getY());
                     v.setPressed(true);
                     haptic(v);
                     longFired = false;
@@ -873,13 +720,13 @@ public class KeyboardService extends InputMethodService {
     }
 
     private void typeLetter(InputConnection ic, char c) {
-        if (viMode && !directMode) {
+        if (viMode && editor != null && editor.telex) {
             // Chạm sang chỗ khác từ lần gõ trước: bỏ từ cũ
             if (!engine.isEmpty() && SystemClock.uptimeMillis() - lastEdit > 100 && !compositionIntact(ic)) {
                 resetWord(ic);
             }
             // Quay lại sửa từ cũ: dựng lại từ đang nằm trước con trỏ để gõ tiếp vẫn ghép được dấu
-            if (engine.isEmpty()) trySeed(ic);
+            if (engine.isEmpty() && !editor.limited) trySeed(ic);
             showComposition(ic, engine.type(c));
         } else {
             commit(String.valueOf(c));
@@ -899,43 +746,31 @@ public class KeyboardService extends InputMethodService {
         if (word.isEmpty() || word.length() > 12) return;
         if (i == 0 && b.length() >= 14) return;              // chuỗi chữ quá dài: không phải một âm tiết
         if (!engine.seed(word)) return;
-        if (compat) {
-            compLen = word.length();                         // showComposition sẽ xóa rồi chèn lại
-        } else {
-            ic.deleteSurroundingText(word.length(), 0);
+        if (editor.direct) {
+            displayed = word;
+        } else if (!ic.deleteSurroundingText(word.length(), 0)) {
+            engine.clear();
         }
     }
 
-    /** Hiển thị từ đang soạn: xóa-và-chèn lại (gõ trực tiếp) hoặc gạch chân (composing). */
     private void showComposition(InputConnection ic, String text) {
         lastEdit = SystemClock.uptimeMillis();
-        if (compat) {
-            ic.beginBatchEdit();
-            if (compLen > 0) ic.deleteSurroundingText(compLen, 0);
-            ic.commitText(text, 1);
-            ic.endBatchEdit();
-            compLen = text.length();
-        } else {
-            ic.setComposingText(text, 1);
-        }
+        boolean ok = editor.direct
+                ? DirectEdit.replace(ic, displayed, text, useDeleteKey,
+                        () -> sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL))
+                : ic.setComposingText(text, 1);
+        if (ok) displayed = text;
+        else resetWord(ic);
     }
 
     private void handleDelete() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        if (!engine.isEmpty() && !compositionIntact(ic)) resetWord(ic);
         lastEdit = SystemClock.uptimeMillis();
         if (!engine.isEmpty()) {
-            String t = engine.backspace();
-            if (t.isEmpty()) {
-                if (compat) {
-                    if (compLen > 0) ic.deleteSurroundingText(compLen, 0);
-                    compLen = 0;
-                } else {
-                    ic.commitText("", 1);
-                }
-            } else {
-                showComposition(ic, t);
-            }
+            showComposition(ic, engine.backspace());
+            if (engine.isEmpty() && !editor.direct) ic.finishComposingText();
         } else {
             // Đang xóa chữ đã gõ xong: bỏ ngữ cảnh ngôn ngữ cũ, để từ gõ nhầm rồi xóa không làm lệch các từ sau
             lang.clear();
@@ -964,7 +799,7 @@ public class KeyboardService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         lastEdit = SystemClock.uptimeMillis();
-        if (nullInput) {
+        if (editor != null && editor.limited && !editor.telex) {
             for (int i = 0; i < s.length(); i++) sendKeyChar(s.charAt(i));
         } else {
             ic.commitText(s, 1);
@@ -975,25 +810,16 @@ public class KeyboardService extends InputMethodService {
     private void finishComposing() {
         if (engine.isEmpty()) return;
         InputConnection ic = getCurrentInputConnection();
-        lastEdit = SystemClock.uptimeMillis();
-        String shown = engine.text();
+        if (!compositionIntact(ic)) {
+            resetWord(ic);
+            return;
+        }
         String out = lang.decide(engine, prefs.getBoolean(Cfg.K_RESTORE, true),
                 prefs.getBoolean(Cfg.K_AUTOFIX, true));
-        if (ic != null) {
-            if (compat) {
-                if (!out.equals(shown)) {
-                    ic.beginBatchEdit();
-                    if (compLen > 0) ic.deleteSurroundingText(compLen, 0);
-                    ic.commitText(out, 1);
-                    ic.endBatchEdit();
-                }
-            } else {
-                if (!out.equals(shown)) ic.setComposingText(out, 1);
-                ic.finishComposingText();
-            }
-        }
+        if (!out.equals(displayed)) showComposition(ic, out);
+        if (!editor.direct) ic.finishComposingText();
         engine.clear();
-        compLen = 0;
+        displayed = "";
     }
 
     /** Tự viết hoa đầu câu nếu ô nhập yêu cầu. */

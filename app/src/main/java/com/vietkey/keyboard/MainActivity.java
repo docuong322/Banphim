@@ -2,14 +2,18 @@ package com.vietkey.keyboard;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
+import android.content.ComponentName;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -17,10 +21,13 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
-import android.widget.CompoundButton;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -28,196 +35,449 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 
-/** Màn hình cài đặt: bật bàn phím, ảnh nền, bảng màu, tách đôi, bộ gõ... */
+/** Ba trang cài đặt. Mọi lựa chọn được lưu ngay vào cấu hình chung với IME. */
 public class MainActivity extends Activity {
-
-    private static final int REQ_IMAGE = 101;
+    private static final int REQ_IMAGE = 101, FULL = -1, WRAP = -2;
+    private static final int INK = 0xFF142F32, MUTED = 0xFF536D70, TEAL = 0xFF006D63,
+            MINT = 0xFFD7F5E9, LINE = 0xFFDFEAE6, PAPER = Color.WHITE;
+    private static final String[] PAGES = {"Giao diện", "Bố cục", "Bộ gõ"};
+    private static final int[] ICONS = {R.drawable.ic_palette, R.drawable.ic_keyboard, R.drawable.ic_tune};
 
     private SharedPreferences prefs;
-    private LinearLayout box;
-    private final View[] swatches = new View[4];
-    private LinearLayout preview;
-    private final TextView[] pvKeys = new TextView[4];
+    private InputMethodManager imm;
+    private LinearLayout content, navigation;
+    private ScrollView scroll;
+    private KeyboardPanel preview;
+    private TextView status;
+    private EditText test;
+    private int tab;
+    private boolean enabled, active;
+    private final View[] tiles = new View[Cfg.WALLS.length];
+    private final View[] themes = new View[Cfg.THEMES.length];
+    private final View[] swatches = new View[Cfg.COLOR_KEYS.length];
+    private LinearLayout photoOptions;
+    private TextView solid, themeName, album;
+    private final Runnable repaint = () -> preview.refresh();
 
-    private interface ColorCallback {
-        void onColor(int color);
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        prefs = Cfg.prefs(this);
+        imm = getSystemService(InputMethodManager.class);
+        LinearLayout page = column();
+        page.setFocusableInTouchMode(true);
+        LinearLayout header = row();
+        pad(header, 18, 10, 18, 10);
+        ImageView mark = new ImageView(this);
+        mark.setImageResource(R.drawable.ic_vietkey);
+        header.addView(mark, lp(36,36));
+        TextView brand = label("VietKey", 25, INK, true);
+        pad(brand, 9, 0, 0, 0);
+        header.addView(brand, fill());
+        status = label("", 13, PAPER, true);
+        status.setGravity(Gravity.CENTER);
+        pad(status, 13, 0, 13, 0);
+        status.setOnClickListener(v -> openSetup());
+        header.addView(status, lp(WRAP, 44));
+        page.addView(header);
+
+        scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        LinearLayout body = column();
+        int inset = Math.max(dp(16), (getResources().getDisplayMetrics().widthPixels - dp(620)) / 2);
+        body.setPadding(inset, dp(5), inset, dp(24));
+        preview = new KeyboardPanel(this, prefs, true);
+        preview.setBackground(shape(INK, 20, 0));
+        preview.setClipToOutline(true);
+        preview.setContentDescription("Xem trước bàn phím. Chạm để thử hiệu ứng.");
+        body.addView(preview, lp(FULL, WRAP));
+        test = new EditText(this);
+        test.setHint("Thử gõ tiếng Việt…");
+        test.setSingleLine(true);
+        test.setInputType(InputType.TYPE_CLASS_TEXT);
+        test.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        test.setTextColor(INK);
+        test.setTextSize(15);
+        test.setHintTextColor(MUTED);
+        test.setBackground(shape(PAPER, 15, LINE));
+        test.setCompoundDrawables(icon(R.drawable.ic_pen, TEAL, 19), null, null, null);
+        test.setCompoundDrawablePadding(dp(10));
+        pad(test, 15, 0, 15, 0);
+        test.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+            v.clearFocus();
+            return true;
+        });
+        body.addView(test, top(FULL, 50, 10));
+        content = column();
+        body.addView(content);
+        scroll.addView(body);
+        page.addView(scroll, new LinearLayout.LayoutParams(FULL, 0, 1));
+
+        navigation = row();
+        navigation.setBackgroundColor(PAPER);
+        navigation.setElevation(dp(5));
+        pad(navigation, 10, 7, 10, 7);
+        page.addView(navigation);
+        setContentView(page);
+        switchPage(saved == null ? 0 : saved.getInt("page", 0));
+        if (saved != null) {
+            test.setText(saved.getString("test", ""));
+            scroll.post(() -> scroll.scrollTo(0, saved.getInt("scroll")));
+        }
     }
 
-    @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
-        prefs = Cfg.prefs(this);
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("page", tab);
+        out.putInt("scroll", scroll.getScrollY());
+        out.putString("test", test.getText().toString());
+    }
 
-        ScrollView sv = new ScrollView(this);
-        box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(16), dp(16), dp(32));
-        sv.addView(box);
-        setContentView(sv);
+    @Override protected void onResume() {
+        super.onResume();
+        refreshSetup();
+    }
 
-        title("VietKey - Bàn phím tiếng Việt");
-        text("Gõ Telex. Gõ uow hoặc uwow ra \"ươ\" đủ cả hai dấu móc. Bàn phím không bao giờ tự "
-                + "chuyển sang tiếng Anh: chỉ đổi khi bạn bấm phím VI/EN.");
+    @Override public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus && status != null) refreshSetup();
+    }
 
-        section("1. Cài đặt bàn phím");
-        button("Bật VietKey trong danh sách bàn phím", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
-            }
-        });
-        button("Chọn VietKey làm bàn phím đang dùng", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-                if (imm != null) imm.showInputMethodPicker();
-            }
-        });
+    private void refreshSetup() {
+        ComponentName service = new ComponentName(this, KeyboardService.class);
+        enabled = false;
+        for (InputMethodInfo i : imm.getEnabledInputMethodList()) {
+            if (service.equals(i.getComponent())) enabled = true;
+        }
+        String current = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        active = service.flattenToShortString().equals(current) || service.flattenToString().equals(current);
+        status.setText(active ? "Đang dùng" : enabled ? "Chọn VietKey" : "Bật VietKey");
+        status.setTextColor(active ? TEAL : PAPER);
+        status.setBackground(button(active ? MINT : TEAL, 22));
+        status.setCompoundDrawables(active ? icon(R.drawable.ic_check, TEAL, 17) : null, null,
+                active ? null : icon(R.drawable.ic_next, PAPER, 14), null);
+        status.setCompoundDrawablePadding(dp(5));
+    }
 
-        section("2. Thử gõ");
-        EditText test = new EditText(this);
-        test.setHint("Chạm vào đây để thử gõ");
-        test.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        box.addView(test);
+    private void openSetup() {
+        if (!enabled && !active) startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+        else imm.showInputMethodPicker();
+    }
 
-        section("3. Màu sắc");
-        buildPreview();
-        button("Chọn bộ màu có sẵn", new View.OnClickListener() {
-            @Override public void onClick(View v) { showPresets(); }
-        });
-        text("Hoặc chạm vào từng ô màu bên dưới để chọn từ bảng màu:");
-        for (int i = 0; i < 4; i++) colorRow(i);
-        button("Đặt lại màu về mặc định", new View.OnClickListener() {
-            @Override public void onClick(View v) { applyPreset(0); }
-        });
+    private void switchPage(int page) {
+        tab = page;
+        test.clearFocus();
+        if (test.isAttachedToWindow()) imm.hideSoftInputFromWindow(test.getWindowToken(), 0);
+        navigation.removeAllViews();
+        for (int i = 0; i < PAGES.length; i++) {
+            final int idx = i;
+            int tint = tab == i ? TEAL : MUTED;
+            TextView t = label(PAGES[i], 13, tint, tab == i);
+            t.setGravity(Gravity.CENTER);
+            t.setCompoundDrawables(null, icon(ICONS[i], tint, 23), null, null);
+            t.setCompoundDrawablePadding(dp(3));
+            t.setBackground(button(tab == i ? MINT : PAPER, 18));
+            pad(t, 0, 7, 0, 7);
+            t.setSelected(tab == i);
+            t.setOnClickListener(v -> switchPage(idx));
+            navigation.addView(t, fill());
+        }
+        content.removeAllViews();
+        preview.setVisibility(tab == 2 ? View.GONE : View.VISIBLE);
+        if (tab == 0) appearance();
+        else if (tab == 1) {
+            preview.refresh();
+            layoutSettings();
+        }
+        else typingSettings();
+        scroll.scrollTo(0, 0);
+    }
 
-        section("4. Ảnh nền và kích thước");
-        button("Chọn ảnh nền từ thư viện", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("image/*");
-                startActivityForResult(i, REQ_IMAGE);
-            }
-        });
-        button("Xóa ảnh nền (dùng màu nền)", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                Cfg.bgFile(MainActivity.this).delete();
-                prefs.edit().putLong(Cfg.K_IMG, 0).apply();
-                toast("Đã xóa ảnh nền");
-            }
-        });
-        seek("Độ đậm của phím", Cfg.K_ALPHA, 20, 100, 90, "%");
-        seek("Độ tối của ảnh nền (giúp chữ dễ đọc)", Cfg.K_DIM, 0, 80, 25, "%");
-        seek("Chiều cao phím", Cfg.K_HEIGHT, 36, 70, 50, " dp");
+    private void appearance() {
+        LinearLayout title = heading("Ảnh nền");
+        album = action("Ảnh của tôi", R.drawable.ic_photo);
+        album.setOnClickListener(v -> choosePhoto());
+        title.addView(album, lp(WRAP, 44));
 
-        section("5. Bố cục và xoay ngang");
-        sw("Hiện hàng số phía trên bàn phím", Cfg.K_NUMROW, true);
-        sw("Hiện bong bóng phóng to phím khi gõ", Cfg.K_PREVIEW, true);
-        sw("Tách đôi bàn phím khi xoay ngang", Cfg.K_SPLIT, true);
-        seek("Độ rộng khoảng trống ở giữa", Cfg.K_GAP, 10, 50, 25, "%");
+        LinearLayout gallery = carousel();
+        BitmapFactory.Options opts = new BitmapFactory.Options();
+        opts.inSampleSize = 4;
+        for (int i = 0; i < tiles.length; i++) {
+            int idx = i;
+            FrameLayout tile = new FrameLayout(this);
+            pad(tile, 4, 4, 4, 4);
+            FrameLayout picture = new FrameLayout(this);
+            picture.setBackground(shape(INK, 13, 0));
+            picture.setClipToOutline(true);
+            ImageView img = new ImageView(this);
+            img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            img.setImageBitmap(BitmapFactory.decodeResource(getResources(), Cfg.WALLS[i], opts));
+            picture.addView(img, new FrameLayout.LayoutParams(FULL, FULL));
+            TextView name = label(Cfg.WALL_NAMES[i], 13, PAPER, true);
+            name.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0, 0xD2102026}));
+            name.setGravity(Gravity.BOTTOM);
+            pad(name, 10, 15, 4, 8);
+            picture.addView(name, new FrameLayout.LayoutParams(FULL, WRAP, Gravity.BOTTOM));
+            tile.addView(picture);
+            ImageView check = new ImageView(this);
+            check.setImageDrawable(icon(R.drawable.ic_check, TEAL, 16));
+            check.setBackground(shape(PAPER, 14, 0));
+            pad(check, 3, 3, 3, 3);
+            FrameLayout.LayoutParams mark = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.END | Gravity.TOP);
+            mark.setMargins(0, dp(7), dp(7), 0);
+            tile.addView(check, mark);
+            tiles[i] = tile;
+            tile.setTag(check);
+            tile.setOnClickListener(v -> setPhoto(-1L - idx));
+            LinearLayout.LayoutParams params = lp(121, 99);
+            params.rightMargin = dp(6);
+            gallery.addView(tile, params);
+        }
+        solid = action("Dùng nền trơn", 0);
+        solid.setOnClickListener(v -> setPhoto(0));
+        content.addView(solid, top(FULL, 44, 6));
 
-        section("6. Gõ tiếng Việt");
-        sw("Đặt dấu kiểu mới (hoà, thuý thay vì hòa, thúy)", Cfg.K_MODERN, false);
-        sw("Tự nhận diện từ tiếng Anh và khôi phục khi nhấn cách (farther, text, for five six...)",
-                Cfg.K_RESTORE, true);
-        sw("Tự sửa lỗi gõ sai khi nhấn cách (dandg thành đang, trne thành tren)", Cfg.K_AUTOFIX, true);
-        sw("Gõ tiếng Việt trong thanh địa chỉ trình duyệt (tắt nếu hay gõ link)", Cfg.K_URI_VI, true);
-        sw("Gõ tiếng Việt cả trong ô \"mật khẩu hiện\" (nhiều ô đặt tên thư mục/tệp dùng kiểu này)", Cfg.K_VPASS, true);
-        sw("Rung khi gõ phím", Cfg.K_HAPTIC, true);
-        sw("Gõ trực tiếp, ổn định ở mọi ô nhập (khuyên dùng). Tắt để hiện gạch chân khi soạn, nhưng có thể lỗi ở ô tìm kiếm, trình duyệt",
-                Cfg.K_COMPAT, true);
-
-        text("Mẹo: giữ một phím chữ để chọn chữ hoa hoặc số/ký tự (t: T, 5   a: A, @), trượt ngón tay rồi nhả để chọn. "
-                + "Giữ phím cách rồi vuốt ngang hoặc dọc để di chuyển con trỏ. "
-                + "Quay lại sửa một từ cũ rồi gõ tiếp, bộ gõ vẫn ghép được dấu tiếng Việt.");
+        LinearLayout colors = heading("Bảng màu");
+        themeName = label("", 14, TEAL, true);
+        colors.addView(themeName);
+        LinearLayout palette = carousel();
+        for (int i = 0; i < themes.length; i++) {
+            int idx = i;
+            FrameLayout outer = new FrameLayout(this);
+            pad(outer, 4, 4, 4, 4);
+            TextView sample = label("Aa", 16, Cfg.themeColor(i, 3), true);
+            sample.setGravity(Gravity.CENTER);
+            GradientDrawable split = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Cfg.themeColor(i, 1), Cfg.themeColor(i, 1), Cfg.themeColor(i, 2)});
+            split.setShape(GradientDrawable.OVAL);
+            split.setStroke(dp(2), Cfg.themeColor(i, 0));
+            sample.setBackground(split);
+            outer.addView(sample);
+            outer.setContentDescription(Cfg.THEME_NAMES[i]);
+            outer.setOnClickListener(v -> applyPreset(idx));
+            themes[i] = outer;
+            LinearLayout.LayoutParams params = lp(52,52);
+            params.rightMargin = dp(6);
+            palette.addView(outer, params);
+        }
+        heading("Phím & hiệu ứng");
+        LinearLayout effects = card();
+        photoOptions = column();
+        effects.addView(photoOptions);
+        LinearLayout customTitle = heading("Tùy chỉnh màu");
+        TextView reset = action("Đặt lại", 0);
+        reset.setOnClickListener(v -> applyPreset(0));
+        customTitle.addView(reset, lp(WRAP,44));
+        LinearLayout custom = card();
+        for (int i = 0; i < swatches.length; i++) {
+            int idx = i;
+            LinearLayout line = row();
+            line.addView(label(Cfg.COLOR_LABELS[i], 15, INK, false), fill());
+            View swatch = new View(this);
+            swatches[i] = swatch;
+            line.addView(swatch, lp(54, 30));
+            line.setBackground(button(PAPER, 12));
+            line.setOnClickListener(v -> pickColor(Cfg.COLOR_LABELS[idx], Cfg.color(prefs, idx), color -> {
+                prefs.edit().putInt(Cfg.COLOR_KEYS[idx], color).apply();
+                refreshColors();
+            }));
+            custom.addView(line, lp(FULL, 50));
+        }
+        refreshPhoto();
         refreshColors();
     }
 
-    // ------------------------------------------------------------------ màu sắc
+    private void setPhoto(long id) {
+        prefs.edit().putLong(Cfg.K_IMG, id).apply();
+        refreshPhoto();
+        preview.refresh();
+    }
 
-    private void buildPreview() {
-        preview = new LinearLayout(this);
-        preview.setOrientation(LinearLayout.HORIZONTAL);
-        preview.setGravity(Gravity.CENTER);
-        preview.setPadding(dp(10), dp(12), dp(10), dp(12));
-        String[] labels = {"Việt", "Nam", "⇧", "⌫"};
-        for (int i = 0; i < 4; i++) {
-            TextView k = new TextView(this);
-            k.setText(labels[i]);
-            k.setGravity(Gravity.CENTER);
-            k.setTextSize(18);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), i < 2 ? 1.4f : 1f);
-            lp.setMargins(dp(3), 0, dp(3), 0);
-            preview.addView(k, lp);
-            pvKeys[i] = k;
+    private void refreshPhoto() {
+        long current = prefs.getLong(Cfg.K_IMG, 0);
+        for (int i = 0; i < tiles.length; i++) {
+            boolean on = current == -1L - i;
+            View tile = tiles[i];
+            tile.setSelected(on);
+            tile.setBackground(shape(0, 17, on ? TEAL : 0));
+            ((View) tile.getTag()).setVisibility(on ? View.VISIBLE : View.GONE);
         }
-        box.addView(preview, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        album.setText(current > 0 ? "Đổi ảnh riêng" : "Ảnh của tôi");
+        solid.setText(current == 0 ? "Đang dùng nền trơn" : "Dùng nền trơn");
+        solid.setCompoundDrawables(current == 0 ? icon(R.drawable.ic_check, TEAL, 18) : null, null, null, null);
+        solid.setBackground(button(current == 0 ? MINT : PAPER, 14));
+        photoOptions.removeAllViews();
+        if (current != 0) {
+            toggle(photoOptions, "Vệt sáng khi chạm", "Ánh sáng lan trên ảnh nền", Cfg.K_GLOW, true);
+            slider(photoOptions, "Độ phủ trên ảnh", Cfg.K_DIM, 0, 80, 25, "%");
+            slider(photoOptions, "Độ đậm của phím", Cfg.K_PHOTO_ALPHA, 20, 100, 32, "%");
+        } else slider(photoOptions, "Độ đậm của phím", Cfg.K_ALPHA, 20, 100, 90, "%");
+        if (Cfg.bgFile(this).isFile()) {
+            if (current <= 0) {
+                TextView reuse = action("Dùng lại ảnh riêng", R.drawable.ic_photo);
+                reuse.setOnClickListener(v -> setPhoto(System.currentTimeMillis()));
+                photoOptions.addView(reuse, lp(FULL, 48));
+            }
+            TextView remove = action("Xóa ảnh riêng đã lưu", 0);
+            remove.setOnClickListener(v -> {
+                if (!Cfg.bgFile(this).delete()) { toast("Chưa xóa được ảnh"); return; }
+                setPhoto(current > 0 ? 0 : current);
+            });
+            photoOptions.addView(remove, lp(FULL, 48));
+        }
+    }
+
+    private void applyPreset(int idx) {
+        SharedPreferences.Editor edit = prefs.edit();
+        for (int i = 0; i < 4; i++) edit.putInt(Cfg.COLOR_KEYS[i], Cfg.themeColor(idx, i));
+        edit.apply();
+        refreshColors();
     }
 
     private void refreshColors() {
-        int bg = Cfg.color(prefs, 0), key = Cfg.color(prefs, 1);
-        int special = Cfg.color(prefs, 2), txt = Cfg.color(prefs, 3);
-        preview.setBackgroundColor(bg);
-        for (int i = 0; i < 4; i++) {
-            pvKeys[i].setTextColor(txt);
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(i < 2 ? key : special);
-            g.setCornerRadius(dp(7));
-            pvKeys[i].setBackground(g);
+        themeName.setText("Tùy chỉnh");
+        for (int i = 0; i < themes.length; i++) {
+            boolean on = true;
+            for (int c = 0; c < 4; c++) on &= Cfg.color(prefs, c) == Cfg.themeColor(i, c);
+            themes[i].setSelected(on);
+            themes[i].setBackground(shape(0, 28, on ? TEAL : 0));
+            if (on) themeName.setText(Cfg.THEME_NAMES[i]);
         }
-        for (int i = 0; i < 4; i++) {
-            if (swatches[i] == null) continue;
-            GradientDrawable g = new GradientDrawable();
-            g.setColor(Cfg.color(prefs, i));
-            g.setCornerRadius(dp(6));
-            g.setStroke(dp(1), 0xFF888888);
-            swatches[i].setBackground(g);
-        }
+        for (int i = 0; i < 4; i++) swatches[i].setBackground(shape(Cfg.color(prefs, i), 10, LINE));
+        preview.refresh();
     }
 
-    private void colorRow(final int idx) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, dp(8), 0, dp(8));
-        TextView label = new TextView(this);
-        label.setText(Cfg.COLOR_LABELS[idx]);
-        label.setTextSize(16);
-        row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        View sw = new View(this);
-        swatches[idx] = sw;
-        row.addView(sw, new LinearLayout.LayoutParams(dp(56), dp(34)));
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                pickColor(Cfg.COLOR_LABELS[idx], Cfg.color(prefs, idx), new ColorCallback() {
-                    @Override public void onColor(int color) {
-                        prefs.edit().putInt(Cfg.COLOR_KEYS[idx], color).apply();
-                        refreshColors();
-                    }
-                });
+    private void layoutSettings() {
+        heading("Kích thước phím");
+        LinearLayout size = card();
+        toggle(size, "Hàng số", "Hiện dãy 1–0 phía trên hàng chữ", Cfg.K_NUMROW, true);
+        slider(size, "Chiều cao mỗi hàng", Cfg.K_HEIGHT, 36, 70, 50, " dp");
+        heading("Khi xoay ngang");
+        LinearLayout landscape = card();
+        toggle(landscape, "Tách đôi bàn phím", "Đưa phím về gần hai ngón cái", Cfg.K_SPLIT, true);
+        slider(landscape, "Khoảng trống ở giữa", Cfg.K_GAP, 10, 50, 25, "%");
+        heading("Phản hồi khi gõ");
+        LinearLayout touch = card();
+        toggle(touch, "Phóng to chữ", "Hiện chữ vừa chạm phía trên phím", Cfg.K_PREVIEW, true);
+        toggle(touch, "Rung nhẹ", "Theo cài đặt rung của điện thoại", Cfg.K_HAPTIC, true);
+    }
+
+    private void typingSettings() {
+        heading("Tiếng Việt · Telex");
+        LinearLayout viet = card();
+        toggle(viet, "Đặt dấu kiểu mới", "Bật để gõ hoà, thuý. Tắt để gõ hòa, thúy.", Cfg.K_MODERN, false);
+        toggle(viet, "Khôi phục từ tiếng Anh", "Nhận diện từ khi nhấn phím cách", Cfg.K_RESTORE, true);
+        toggle(viet, "Sửa lỗi gõ sai", "Ví dụ, dandg thành đang", Cfg.K_AUTOFIX, true);
+        heading("Ô nhập & tìm kiếm");
+        LinearLayout compat = card();
+        toggle(compat, "Gõ trực tiếp", "Luôn bật trong ô tìm kiếm và Shopee", Cfg.K_COMPAT, true);
+        toggle(compat, "Phím xóa trong Shopee", "Bật nếu Shopee vẫn lặp chữ hoặc mất dấu khi tìm kiếm.",
+                Cfg.K_SHOPEE_DEL, false);
+        toggle(compat, "Thanh địa chỉ", "Gõ tiếng Việt trong ô nhập đường dẫn", Cfg.K_URI_VI, true);
+        toggle(compat, "Ô mật khẩu hiện", "Một số ứng dụng dùng kiểu này để đặt tên tệp.", Cfg.K_VPASS, true);
+        heading("Mẹo gõ nhanh");
+        LinearLayout help = card();
+        TextView t = label("Gõ tieengs Vieetj để viết “tiếng Việt”. Chạm VI hoặc EN để đổi ngôn ngữ.\n\n"
+                + "Giữ một chữ rồi trượt để chọn chữ hoa hoặc ký hiệu. Giữ phím cách rồi vuốt để di chuyển con trỏ.",
+                15, INK, false);
+        t.setLineSpacing(dp(3), 1);
+        pad(t, 0, 10, 0, 10);
+        help.addView(t);
+        TextView setup = action("Quản lý bàn phím", R.drawable.ic_keyboard);
+        setup.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
+        content.addView(setup, top(FULL, 48, 18));
+    }
+
+    private void toggle(LinearLayout parent, String name, String detail, String key, boolean def) {
+        LinearLayout line = row();
+        pad(line, 0, 11, 0, 11);
+        LinearLayout info = column();
+        pad(info, 0, 0, 10, 0);
+        info.addView(label(name, 16, INK, true));
+        info.addView(label(detail, 13, MUTED, false), top(FULL, WRAP, 2));
+        line.addView(info, fill());
+        Switch sw = new Switch(this);
+        sw.setChecked(prefs.getBoolean(key, def));
+        sw.setContentDescription(name);
+        sw.setOnCheckedChangeListener((v, checked) -> {
+            prefs.edit().putBoolean(key, checked).apply();
+            if (tab != 2) preview.refresh();
+        });
+        line.addView(sw);
+        line.setOnClickListener(v -> sw.toggle());
+        parent.addView(line);
+    }
+
+    private void slider(LinearLayout parent, String name, String key, int min, int max, int def, String unit) {
+        int cur = prefs.getInt(key, def);
+        LinearLayout title = row();
+        title.addView(label(name, 15, INK, true), fill());
+        TextView amount = label(cur + unit, 14, TEAL, true);
+        title.addView(amount);
+        parent.addView(title, top(FULL, WRAP, 10));
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(max - min);
+        bar.setProgress(cur - min);
+        bar.setContentDescription(name);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int p, boolean user) {
+                if (!user) return;
+                prefs.edit().putInt(key, p + min).apply();
+                amount.setText((p + min) + unit);
+                preview.removeCallbacks(repaint);
+                preview.postDelayed(repaint, 60);
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                preview.removeCallbacks(repaint);
+                preview.refresh();
             }
         });
-        box.addView(row);
+        parent.addView(bar, lp(FULL, 44));
     }
 
-    private void showPresets() {
-        new AlertDialog.Builder(this)
-                .setTitle("Bộ màu có sẵn")
-                .setItems(Cfg.THEME_NAMES, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) { applyPreset(which); }
-                })
-                .show();
+    private void choosePhoto() {
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*");
+        startActivityForResult(pick, REQ_IMAGE);
     }
 
-    private void applyPreset(int theme) {
-        SharedPreferences.Editor ed = prefs.edit();
-        for (int i = 0; i < 4; i++) ed.putInt(Cfg.COLOR_KEYS[i], Cfg.themeColor(theme, i));
-        ed.apply();
-        refreshColors();
+    @Override protected void onActivityResult(int req, int result, Intent data) {
+        super.onActivityResult(req, result, data);
+        if (req != REQ_IMAGE || result != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        File temp = new File(getFilesDir(), "bg.tmp");
+        try {
+            BitmapFactory.Options opt = new BitmapFactory.Options();
+            opt.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                BitmapFactory.decodeStream(in, null, opt);
+            }
+            opt.inJustDecodeBounds = false;
+            opt.inSampleSize = 1;
+            while (Math.max(opt.outWidth, opt.outHeight) / opt.inSampleSize > 1800) opt.inSampleSize *= 2;
+            try (InputStream in = getContentResolver().openInputStream(uri);
+                 FileOutputStream out = new FileOutputStream(temp)) {
+                Bitmap image = BitmapFactory.decodeStream(in, null, opt);
+                if (image == null || !image.compress(Bitmap.CompressFormat.JPEG, 92, out))
+                    throw new java.io.IOException("image");
+            }
+            if (!temp.renameTo(Cfg.bgFile(this))) throw new java.io.IOException("file");
+            setPhoto(System.currentTimeMillis());
+        } catch (Exception e) {
+            temp.delete();
+            toast("Không đọc được ảnh này");
+        }
+    }
+
+    private interface ColorCallback {
+        void onColor(int color);
     }
 
     /** Bảng màu: lưới màu có sẵn kèm 3 thanh trượt Đỏ / Xanh lá / Xanh dương để tinh chỉnh. */
@@ -302,107 +562,100 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    // ------------------------------------------------------------------ chọn ảnh
+    private LinearLayout column() {
+        LinearLayout group = new LinearLayout(this);
+        group.setOrientation(LinearLayout.VERTICAL);
+        return group;
+    }
 
-    @Override
-    protected void onActivityResult(int req, int res, Intent data) {
-        super.onActivityResult(req, res, data);
-        if (req != REQ_IMAGE || res != RESULT_OK || data == null || data.getData() == null) return;
-        try {
-            Uri u = data.getData();
-            BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inJustDecodeBounds = true;
-            InputStream in = getContentResolver().openInputStream(u);
-            BitmapFactory.decodeStream(in, null, o);
-            if (in != null) in.close();
+    private LinearLayout row() {
+        LinearLayout group = new LinearLayout(this);
+        group.setGravity(Gravity.CENTER_VERTICAL);
+        return group;
+    }
 
-            int sample = 1;
-            while (o.outWidth / sample > 1800 || o.outHeight / sample > 1800) sample *= 2;
-            o.inJustDecodeBounds = false;
-            o.inSampleSize = sample;
-            in = getContentResolver().openInputStream(u);
-            Bitmap bmp = BitmapFactory.decodeStream(in, null, o);
-            if (in != null) in.close();
-            if (bmp == null) throw new IllegalStateException("decode");
+    private LinearLayout heading(String title) {
+        LinearLayout line = row();
+        line.setMinimumHeight(dp(44));
+        line.addView(label(title, 19, INK, true), fill());
+        content.addView(line, top(FULL, WRAP, 12));
+        return line;
+    }
 
-            FileOutputStream fo = new FileOutputStream(Cfg.bgFile(this));
-            bmp.compress(Bitmap.CompressFormat.JPEG, 92, fo);
-            fo.close();
-            // Có ảnh nền thì phím nên trong suốt để thấy ảnh; người dùng chỉnh lại ở thanh "Độ đậm của phím"
-            prefs.edit().putLong(Cfg.K_IMG, System.currentTimeMillis()).putInt(Cfg.K_ALPHA, 30).apply();
-            toast("Đã đặt ảnh nền, phím được làm trong suốt (chỉnh lại ở \"Độ đậm của phím\")");
-            recreate();
-        } catch (Exception e) {
-            toast("Không đọc được ảnh này");
+    private LinearLayout card() {
+        LinearLayout box = column();
+        pad(box, 16, 5, 16, 5);
+        box.setBackground(shape(PAPER, 18, LINE));
+        content.addView(box);
+        return box;
+    }
+
+    private LinearLayout carousel() {
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip = row();
+        scroller.addView(strip);
+        content.addView(scroller, top(FULL, WRAP, 4));
+        return strip;
+    }
+
+    private TextView label(String title, int size, int color, boolean medium) {
+        TextView v = new TextView(this);
+        v.setText(title);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        if (medium) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        return v;
+    }
+
+    private TextView action(String title, int res) {
+        TextView v = label(title, 14, TEAL, true);
+        v.setGravity(Gravity.CENTER);
+        pad(v, 10, 0, 10, 0);
+        v.setBackground(button(0, 12));
+        if (res != 0) {
+            v.setCompoundDrawables(icon(res, TEAL, 18), null, null, null);
+            v.setCompoundDrawablePadding(dp(6));
         }
+        return v;
     }
 
-    // ------------------------------------------------------------------ dựng giao diện
-
-    private void title(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(22);
-        t.setPadding(0, 0, 0, dp(8));
-        box.addView(t);
+    private Drawable icon(int id, int color, int size) {
+        Drawable d = getDrawable(id).mutate();
+        d.setTint(color);
+        d.setBounds(0, 0, dp(size), dp(size));
+        return d;
     }
 
-    private void section(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(17);
-        t.setPadding(0, dp(22), 0, dp(6));
-        box.addView(t);
+    private GradientDrawable shape(int color, int radius, int border) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(radius));
+        if (border != 0) g.setStroke(dp(border == TEAL ? 2 : 1), border);
+        return g;
     }
 
-    private void text(String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(14);
-        t.setPadding(0, dp(6), 0, dp(6));
-        box.addView(t);
+    private Drawable button(int color, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x28009680), shape(color, radius, 0),
+                shape(PAPER, radius, 0));
     }
 
-    private void button(String s, View.OnClickListener l) {
-        Button bt = new Button(this);
-        bt.setText(s);
-        bt.setAllCaps(false);
-        bt.setOnClickListener(l);
-        box.addView(bt, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+    private void pad(View v, int l, int t, int r, int b) {
+        v.setPadding(dp(l), dp(t), dp(r), dp(b));
     }
 
-    private void sw(String s, final String key, boolean def) {
-        Switch w = new Switch(this);
-        w.setText(s);
-        w.setChecked(prefs.getBoolean(key, def));
-        w.setPadding(0, dp(8), 0, dp(8));
-        w.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton c, boolean on) {
-                prefs.edit().putBoolean(key, on).apply();
-            }
-        });
-        box.addView(w);
+    private LinearLayout.LayoutParams fill() {
+        return new LinearLayout.LayoutParams(0, WRAP, 1);
     }
 
-    private void seek(final String name, final String key, final int min, int max, int def, final String unit) {
-        final TextView t = new TextView(this);
-        int cur = prefs.getInt(key, def);
-        t.setText(name + ": " + cur + unit);
-        t.setPadding(0, dp(10), 0, 0);
-        box.addView(t);
-        SeekBar sb = new SeekBar(this);
-        sb.setMax(max - min);
-        sb.setProgress(cur - min);
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar bar, int p, boolean user) {
-                t.setText(name + ": " + (p + min) + unit);
-                if (user) prefs.edit().putInt(key, p + min).apply();
-            }
-            @Override public void onStartTrackingTouch(SeekBar bar) {}
-            @Override public void onStopTrackingTouch(SeekBar bar) {}
-        });
-        box.addView(sb);
+    private LinearLayout.LayoutParams lp(int w, int h) {
+        return new LinearLayout.LayoutParams(w > 0 ? dp(w) : w, h > 0 ? dp(h) : h);
+    }
+
+    private LinearLayout.LayoutParams top(int w, int h, int margin) {
+        LinearLayout.LayoutParams p = lp(w, h);
+        p.topMargin = dp(margin);
+        return p;
     }
 
     private void toast(String s) {
@@ -410,6 +663,6 @@ public class MainActivity extends Activity {
     }
 
     private int dp(float v) {
-        return (int) (v * getResources().getDisplayMetrics().density + 0.5f);
+        return Math.round(v * getResources().getDisplayMetrics().density);
     }
 }
