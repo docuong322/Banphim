@@ -382,17 +382,41 @@ public class KeyboardService extends InputMethodService {
         if (!prefs.getBoolean(Cfg.K_PREVIEW, true) || root == null) return;
         try {
             if (previewTv == null) {
-                previewTv = new TextView(this);
+                previewTv = new TextView(this) {
+                    private final int[] pos = new int[2];
+
+                    @Override protected void onDraw(android.graphics.Canvas canvas) {
+                        View owner = previewOwner;
+                        if (owner != null && panel != null && owner.getWidth() > 0 && owner.getHeight() > 0) {
+                            panel.getLocationInWindow(pos);
+                            int left = pos[0], top = pos[1];
+                            owner.getLocationInWindow(pos);
+                            // Zoom only the keyboard background under the pressed key.
+                            int save = canvas.save();
+                            canvas.scale((float) getWidth() / owner.getWidth(),
+                                    (float) getHeight() / owner.getHeight());
+                            canvas.translate(left - pos[0], top - pos[1]);
+                            panel.onDraw(canvas);
+                            canvas.restoreToCount(save);
+                        }
+                        super.onDraw(canvas);
+                    }
+                };
+                previewTv.setClipToOutline(true);
                 previewTv.setGravity(Gravity.CENTER);
                 previewTv.setSingleLine(true);
                 previewTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
                 previewTv.setElevation(dp(8));
             }
             GradientDrawable g = new GradientDrawable();
-            g.setColor(cKey | 0xFF000000);
+            g.setColor(Cfg.color(prefs, 0));
             g.setCornerRadius(dp(10));
-            g.setStroke(dp(1), cPress);
             previewTv.setBackground(g);
+            GradientDrawable border = new GradientDrawable();
+            border.setColor(0);
+            border.setCornerRadius(dp(10));
+            border.setStroke(dp(1), cPress);
+            previewTv.setForeground(border);
             previewTv.setTextColor(cText);
             previewTv.setText(text);
 
